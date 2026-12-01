@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Text.Json;
+using JiraMCPServer.Core.Jira;
 using ModelContextProtocol.Server;
 
 namespace JiraMCPServer;

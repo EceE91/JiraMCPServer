@@ -3,12 +3,12 @@ using System.Text;
 using System.Text.Json;
 using System.Linq;
 
-namespace JiraMCPServer;
+namespace JiraMCPServer.Core.Jira;
 
 /// <summary>A trimmed-down view of a Jira issue, returned by GetAllWorkItemsAsync.</summary>
 public record WorkItemSummary(string Key, string? Summary, string? Status, string? Type, string? Assignee);
 
-public class JiraApiService(
+public partial class JiraApiService(
     IHttpClientFactory httpClientFactory,
     string baseUrl,
     string email,

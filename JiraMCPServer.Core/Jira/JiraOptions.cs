@@ -1,4 +1,4 @@
-namespace JiraMCPServer;
+namespace JiraMCPServer.Core.Jira;
 
 /// <summary>
 /// Settings bound from the "Jira" configuration section.
