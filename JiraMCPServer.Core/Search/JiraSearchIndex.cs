@@ -81,13 +81,23 @@ public sealed class JiraSearchIndex(
         (await _searchClient.GetDocumentCountAsync(ct)).Value;
 
     /// <summary>
-    /// The newest <see cref="JiraSearchDocument.Updated"/> date in the index, or null when the index is empty or
-    /// does not exist yet. This is the sync "checkpoint": the index itself remembers how far we got, so there is
-    /// no separate state file to lose or keep in step.
+    /// The newest <see cref="JiraSearchDocument.Updated"/> date among documents uploaded by a sync, or null when
+    /// there are none or the index does not exist yet. This is the sync "checkpoint": the index itself remembers
+    /// how far we got, so there is no separate state file to lose or keep in step.
     /// </summary>
+    /// <remarks>
+    /// Documents indexed on create are left out. Otherwise a ticket created today would move the checkpoint to
+    /// today, and edits made in Jira since the last real sync would be skipped. "ne true" also matches documents
+    /// from before the field existed (null).
+    /// </remarks>
     public async Task<DateTimeOffset?> GetLastUpdatedAsync(CancellationToken ct = default)
     {
-        var searchOptions = new SearchOptions { Size = 1, OrderBy = { $"{nameof(JiraSearchDocument.Updated)} desc" } };
+        var searchOptions = new SearchOptions
+        {
+            Size = 1,
+            Filter = $"{nameof(JiraSearchDocument.IndexedOnCreate)} ne true",
+            OrderBy = { $"{nameof(JiraSearchDocument.Updated)} desc" },
+        };
         searchOptions.Select.Add(nameof(JiraSearchDocument.Updated));
 
         try
@@ -143,7 +153,8 @@ public sealed class JiraSearchIndex(
     /// The caller decides the batch size. Each issue's text can be up to about 6,000 tokens, so batches of
     /// around 16 issues stay well within the embedding request limits.
     /// </remarks>
-    public async Task UploadAsync(IReadOnlyList<JiraIssueDocument> issues, CancellationToken ct = default)
+    /// <param name="indexedOnCreate">True when called outside a sync run; see <see cref="JiraSearchDocument.IndexedOnCreate"/>.</param>
+    public async Task UploadAsync(IReadOnlyList<JiraIssueDocument> issues, bool indexedOnCreate = false, CancellationToken ct = default)
     {
         if (issues.Count == 0) return;
 
@@ -152,7 +163,7 @@ public sealed class JiraSearchIndex(
         // One request for the whole batch; the results come back in the same order as the inputs.
         var vectors = await embeddings.GenerateAsync(texts, cancellationToken: ct);
 
-        var documents = issues.Select((issue, i) => ToSearchDocument(issue, texts[i], vectors[i].Vector.ToArray()));
+        var documents = issues.Select((issue, i) => ToSearchDocument(issue, texts[i], vectors[i].Vector.ToArray(), indexedOnCreate));
 
         var response = await _searchClient.MergeOrUploadDocumentsAsync(documents, cancellationToken: ct);
 
@@ -216,8 +227,10 @@ public sealed class JiraSearchIndex(
         .Where(name => name != nameof(JiraSearchDocument.ContentVector))
         .ToArray();
 
-    private static JiraSearchDocument ToSearchDocument(JiraIssueDocument issue, string content, float[] vector) => new()
+    private static JiraSearchDocument ToSearchDocument(
+        JiraIssueDocument issue, string content, float[] vector, bool indexedOnCreate) => new()
     {
+        IndexedOnCreate = indexedOnCreate,
         Key = issue.Key,
         ProjectKey = issue.ProjectKey,
         Url = issue.Url,

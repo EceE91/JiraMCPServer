@@ -60,6 +60,26 @@ public partial class JiraApiService
     }
 
     /// <summary>
+    /// Checks with GET /rest/api/3/issue/{key} whether an issue still exists in the project. Unlike JQL, this
+    /// endpoint sees new issues immediately. An issue that was moved to another project is reported as gone:
+    /// Jira then returns it under its new key, which is not the key we asked for.
+    /// </summary>
+    public async Task<bool> IssueExistsAsync(string issueKey, CancellationToken cancellationToken = default)
+    {
+        var httpClient = CreateAuthenticatedClient();
+        var url = $"{_baseUrl}/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=summary";
+
+        var response = await httpClient.GetAsync(url, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureSuccessWithBody(response, content);
+
+        using var issue = JsonDocument.Parse(content);
+        return string.Equals(issue.RootElement.GetProperty("key").GetString(), issueKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Lists the keys of every issue that currently exists in the project. The search API never returns deleted
     /// issues, so comparing this list with the index is how the sync finds issues to remove.
     /// </summary>

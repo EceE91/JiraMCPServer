@@ -53,7 +53,7 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         var issue = await jira.GetIssueForIndexingAsync(issueKey, ct);
         if (issue is null) return false;
 
-        await index.UploadAsync([issue], ct);
+        await index.UploadAsync([issue], indexedOnCreate: true, ct);
         return true;
     }
 
@@ -74,7 +74,7 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         {
             if (batch.Count == 0) return 0;
 
-            await index.UploadAsync(batch, ct);
+            await index.UploadAsync(batch, ct: ct);
             log?.Invoke($"  uploaded {batch.Count}: {batch[0].Key} .. {batch[^1].Key}");
 
             var count = batch.Count;
@@ -84,8 +84,8 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
     }
 
     /// <summary>
-    /// Jira's search never returns deleted issues, and an incremental sync only sees changed ones, so deletions
-    /// are found by comparing all keys in Jira with all keys in the index.
+    /// Jira's search never returns deleted issues, and an incremental sync only sees changed ones, so deletion
+    /// candidates are found by comparing all keys in Jira with all keys in the index, then confirmed one by one.
     /// </summary>
     private async Task<IReadOnlyList<string>> RemoveDeletedIssuesAsync(CancellationToken ct)
     {
@@ -95,7 +95,15 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         // Safety net: an empty answer from Jira (wrong project key, lost permissions) would otherwise wipe the index.
         if (jiraKeys.Count == 0) return [];
 
-        var deleted = indexKeys.Where(key => !jiraKeys.Contains(key)).Order().ToList();
+        // JQL search lags behind new issues, so a ticket created seconds ago (and already indexed on create) can
+        // be missing from jiraKeys. Confirm each candidate with the issue endpoint, which is always up to date,
+        // before deleting it. There are normally only a few candidates, so the extra calls are cheap.
+        var deleted = new List<string>();
+        foreach (var key in indexKeys.Where(key => !jiraKeys.Contains(key)).Order())
+        {
+            if (!await jira.IssueExistsAsync(key, ct)) deleted.Add(key);
+        }
+
         await index.DeleteAsync(deleted, ct);
         return deleted;
     }

@@ -55,10 +55,22 @@ public class JiraTools
     {
         // The knowledge base is optional: it is only registered when the Foundry and Search settings exist.
         var knowledgeBase = services.GetService<JiraKnowledgeBase>();
+        string? duplicateCheckWarning = null;
         if (knowledgeBase is not null && !skipDuplicateCheck)
         {
-            var duplicates = await knowledgeBase.FindSimilarAsync(
-                $"{name}\n\n{description}", top: 3, minScore: JiraKnowledgeBase.DuplicateScore, ct: cancellationToken);
+            IReadOnlyList<JiraSearchHit> duplicates = [];
+            try
+            {
+                // keepUnranked: false, so results the semantic ranker could not score never count as duplicates.
+                duplicates = await knowledgeBase.FindSimilarAsync(
+                    $"{name}\n\n{description}", top: 3, minScore: JiraKnowledgeBase.DuplicateScore,
+                    keepUnranked: false, ct: cancellationToken);
+            }
+            catch (Exception e)
+            {
+                // The duplicate check is a convenience. If Foundry or Azure AI Search is down, still create the issue.
+                duplicateCheckWarning = $"The duplicate check was skipped because the knowledge base is unavailable: {e.Message}";
+            }
 
             if (duplicates.Count > 0)
             {
@@ -84,6 +96,8 @@ public class JiraTools
         // Index the new issue right away, so the next duplicate check or question already finds it.
         // Creating the issue has already succeeded, so a search problem must not turn this into an error.
         var result = JsonNode.Parse(workItem)!.AsObject();
+        if (duplicateCheckWarning is not null) result["duplicateCheckWarning"] = duplicateCheckWarning;
+
         var key = result["key"]!.GetValue<string>();
         try
         {

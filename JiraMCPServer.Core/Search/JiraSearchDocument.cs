@@ -66,6 +66,15 @@ public sealed class JiraSearchDocument
     [SimpleField(IsFilterable = true, IsSortable = true)]
     public int CommentCount { get; set; }
 
+    /// <summary>
+    /// True when the issue was indexed straight after create_work_item created it, outside a sync run.
+    /// The sync checkpoint ignores these documents, so they cannot move it past issues the sync has not seen yet.
+    /// The next sync uploads the issue again and resets this to false.
+    /// Nullable because documents indexed before this field was added have no value for it.
+    /// </summary>
+    [SimpleField(IsFilterable = true)]
+    public bool? IndexedOnCreate { get; set; }
+
     /// <summary>The embedding of <see cref="Content"/>, used for vector (semantic similarity) search.</summary>
     [VectorSearchField(VectorSearchDimensions = EmbeddingDimensions, VectorSearchProfileName = VectorProfileName)]
     public float[]? ContentVector { get; set; }

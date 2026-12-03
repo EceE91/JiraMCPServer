@@ -41,21 +41,25 @@ public sealed class JiraKnowledgeBase(JiraSearchIndex index, IChatClient chat)
         """;
 
     /// <summary>Finds issues that match the text, keeping only those the semantic ranker considers relevant.</summary>
+    /// <param name="keepUnranked">
+    /// RerankerScore is null when the semantic ranker did not run (for example when the free monthly quota is used
+    /// up), so relevance cannot be judged. For answering questions, the plain hybrid results are better than
+    /// nothing, so they are kept. For the duplicate check, pass false: an unranked hit must never block a new issue.
+    /// </param>
     public async Task<IReadOnlyList<JiraSearchHit>> FindSimilarAsync(
-        string text, int top = 5, double minScore = MinRelevanceScore, string? filter = null, CancellationToken ct = default)
+        string text, int top = 5, double minScore = MinRelevanceScore, string? filter = null,
+        bool keepUnranked = true, CancellationToken ct = default)
     {
         var hits = await index.SearchAsync(text, top, filter, ct);
 
-        // RerankerScore is null when the semantic ranker did not run (for example when the free monthly quota
-        // is used up). Then we cannot judge relevance, so we keep the plain hybrid results.
-        return hits.Where(hit => hit.RerankerScore is null || hit.RerankerScore >= minScore).ToList();
+        return hits.Where(hit => hit.RerankerScore is { } score ? score >= minScore : keepUnranked).ToList();
     }
 
     /// <summary>Answers a question from the indexed Jira issues.</summary>
     public async Task<JiraAnswer> AskAsync(string question, int top = 5, string? filter = null, CancellationToken ct = default)
     {
         // 1. Retrieve.
-        var sources = await FindSimilarAsync(question, top, MinRelevanceScore, filter, ct);
+        var sources = await FindSimilarAsync(question, top, MinRelevanceScore, filter, ct: ct);
         if (sources.Count == 0)
         {
             // No point in calling the model without context: it would only answer from its general knowledge.
