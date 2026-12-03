@@ -24,6 +24,14 @@ public sealed record JiraIssueDocument(
     IReadOnlyList<JiraComment> Comments)
 {
     /// <summary>
+    /// Labels without the ones the seed command adds for its own bookkeeping ("rag-seed", "seed-07", ...).
+    /// They say nothing about the problem, so they stay out of the embedding and the index.
+    /// </summary>
+    public IEnumerable<string> MeaningfulLabels => Labels.Where(label =>
+        !label.Equals("rag-seed", StringComparison.OrdinalIgnoreCase) &&
+        !label.StartsWith("seed-", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// The text we embed and index for this issue: a header with the most useful metadata, the description,
     /// and the comment thread. Metadata such as status and resolution is included on purpose, because questions
     /// like "how did we fix the login timeout?" depend on it.
@@ -37,13 +45,14 @@ public sealed record JiraIssueDocument(
         var builder = new System.Text.StringBuilder();
         builder.Append('[').Append(Key).Append("] ").AppendLine(Summary);
 
+        var labels = MeaningfulLabels.ToList();
         var metadata = new[]
         {
             IssueType is null ? null : $"Type: {IssueType}",
             Status is null ? null : $"Status: {Status}",
             Resolution is null ? null : $"Resolution: {Resolution}",
             Priority is null ? null : $"Priority: {Priority}",
-            Labels.Count == 0 ? null : $"Labels: {string.Join(", ", Labels)}",
+            labels.Count == 0 ? null : $"Labels: {string.Join(", ", labels)}",
         }.OfType<string>();
         builder.AppendLine(string.Join(" | ", metadata));
 

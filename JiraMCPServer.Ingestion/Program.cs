@@ -1,6 +1,9 @@
-﻿using JiraMCPServer.Core.Configuration;
+﻿using JiraMCPServer.Core.AI;
+using JiraMCPServer.Core.Configuration;
 using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Search;
 using JiraMCPServer.Ingestion;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -14,13 +17,33 @@ using Microsoft.Extensions.Logging;
 //   seed [--yes] [--file path/to/seed.json]
 //     Creates realistic demo tickets from SeedData/jira-seed.json in the configured project.
 //     Without --yes it only shows what it would create. Already seeded tickets are skipped.
+//
+//   check
+//     Calls Jira, both Foundry deployments and Azure AI Search once, to catch wrong keys early.
+//
+//   index [--recreate] [--since 2025-01-01] [--batch 16]
+//     Creates the search index if needed, then embeds the issues and uploads them. Safe to run again:
+//     issues that are already indexed are overwritten.
+//
+//   search "checkout fails with a 500 error" [--top 5] [--filter "Status eq 'Done'"]
+//     Runs a hybrid (keyword + vector) search with semantic reranking and prints the matches.
 
 EnvFile.Load();
+
+var command = args.FirstOrDefault() ?? "preview";
 
 var builder = Host.CreateApplicationBuilder(args);
 // HttpClient logs every request at Information level; keep the console output readable.
 builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
-var missing = builder.Services.AddJiraApi(builder.Configuration);
+builder.Logging.AddFilter("Azure", LogLevel.Warning);
+
+var missing = builder.Services.AddJiraApi(builder.Configuration).ToList();
+// preview and seed only need Jira, so Foundry and Search settings are only required for the other commands.
+if (command is "check" or "index" or "search")
+{
+    missing.AddRange(builder.Services.AddFoundry(builder.Configuration));
+    missing.AddRange(builder.Services.AddAzureSearch(builder.Configuration));
+}
 if (missing.Count > 0)
 {
     Console.Error.WriteLine($"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values.");
@@ -30,7 +53,6 @@ if (missing.Count > 0)
 using var host = builder.Build();
 var jira = host.Services.GetRequiredService<JiraApiService>();
 
-var command = args.FirstOrDefault() ?? "preview";
 switch (command)
 {
     case "preview":
@@ -43,8 +65,36 @@ switch (command)
         var seedFile = GetOption(args, "--file") ?? Path.Combine(AppContext.BaseDirectory, "SeedData", "jira-seed.json");
         return await SeedCommand.RunAsync(jira, seedFile, apply: args.Contains("--yes"));
 
+    case "check":
+        return await SearchCommands.CheckAsync(
+            jira,
+            host.Services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+            host.Services.GetRequiredService<IChatClient>(),
+            host.Services.GetRequiredService<JiraSearchIndex>());
+
+    case "index":
+        return await SearchCommands.IndexAsync(
+            jira,
+            host.Services.GetRequiredService<JiraSearchIndex>(),
+            recreate: args.Contains("--recreate"),
+            since: DateTimeOffset.TryParse(GetOption(args, "--since"), out var indexSince) ? indexSince : null,
+            batchSize: int.TryParse(GetOption(args, "--batch"), out var b) && b > 0 ? b : 16);
+
+    case "search":
+        var query = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            Console.Error.WriteLine("Usage: search \"your question\" [--top 5] [--filter \"Status eq 'Done'\"]");
+            return 1;
+        }
+        return await SearchCommands.SearchAsync(
+            host.Services.GetRequiredService<JiraSearchIndex>(),
+            query,
+            top: int.TryParse(GetOption(args, "--top"), out var top) && top > 0 ? top : 5,
+            filter: GetOption(args, "--filter"));
+
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed");
+        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, search");
         return 1;
 }
 
