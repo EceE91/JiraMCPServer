@@ -24,12 +24,10 @@ public partial class JiraApiService
     /// To avoid missing issues, we go back one extra day. Re-indexing a few unchanged issues is harmless because
     /// documents are uploaded by issue key, so a second upload simply overwrites the first.
     /// </remarks>
-    public async IAsyncEnumerable<JiraIssueDocument> GetIssuesForIndexingAsync(
+    public IAsyncEnumerable<JiraIssueDocument> GetIssuesForIndexingAsync(
         DateTimeOffset? updatedSince = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
-        var httpClient = CreateAuthenticatedClient();
-
         var jql = $"project = {_projectKey}";
         if (updatedSince is { } since)
         {
@@ -37,8 +35,60 @@ public partial class JiraApiService
         }
         jql += " ORDER BY updated ASC";
 
+        return SearchIssuesAsync(jql, IndexingFields, pageSize: 100, ToIssueDocumentAsync, cancellationToken);
+    }
+
+    /// <summary>Fetches one issue in the same shape as <see cref="GetIssuesForIndexingAsync"/>, or null if it does not exist.</summary>
+    /// <remarks>
+    /// This uses GET /rest/api/3/issue/{key} and not a JQL search on purpose. Jira's search is eventually
+    /// consistent: an issue created a moment ago is often not returned by JQL yet, while the issue endpoint
+    /// returns it immediately.
+    /// </remarks>
+    public async Task<JiraIssueDocument?> GetIssueForIndexingAsync(string issueKey, CancellationToken cancellationToken = default)
+    {
+        var httpClient = CreateAuthenticatedClient();
+        var url = $"{_baseUrl}/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields={IndexingFields}";
+
+        var response = await httpClient.GetAsync(url, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        EnsureSuccessWithBody(response, content);
+
+        using var issue = JsonDocument.Parse(content);
+        return await ToIssueDocumentAsync(httpClient, issue.RootElement, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lists the keys of every issue that currently exists in the project. The search API never returns deleted
+    /// issues, so comparing this list with the index is how the sync finds issues to remove.
+    /// </summary>
+    public async Task<HashSet<string>> GetAllIssueKeysAsync(CancellationToken cancellationToken = default)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var jql = $"project = {_projectKey}";
+
+        // Only the key is needed, so ask for a single small field and large pages.
+        await foreach (var key in SearchIssuesAsync(jql, "summary", pageSize: 1000,
+                           (_, issue, _) => Task.FromResult(issue.GetProperty("key").GetString()!), cancellationToken))
+        {
+            keys.Add(key);
+        }
+        return keys;
+    }
+
+    /// <summary>Runs a JQL search through GET /rest/api/3/search/jql and maps every issue, following nextPageToken.</summary>
+    private async IAsyncEnumerable<T> SearchIssuesAsync<T>(
+        string jql,
+        string fields,
+        int pageSize,
+        Func<HttpClient, JsonElement, CancellationToken, Task<T>> map,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var httpClient = CreateAuthenticatedClient();
+
         var baseSearchUrl = $"{_baseUrl}/rest/api/3/search/jql?jql={Uri.EscapeDataString(jql)}" +
-                            $"&fields={IndexingFields}&maxResults=100";
+                            $"&fields={fields}&maxResults={pageSize}";
 
         string? nextPageToken = null;
         do
@@ -56,7 +106,7 @@ public partial class JiraApiService
 
             foreach (var issue in root.GetProperty("issues").EnumerateArray())
             {
-                yield return await ToIssueDocumentAsync(httpClient, issue, cancellationToken);
+                yield return await map(httpClient, issue, cancellationToken);
             }
 
             var isLast = !root.TryGetProperty("isLast", out var isLastElement) || isLastElement.GetBoolean();

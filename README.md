@@ -160,7 +160,8 @@ dotnet JiraMCPServer.Ingestion/bin/Debug/net10.0/JiraMCPServer.Ingestion.dll <co
 | `check` | Calls Jira, both Foundry deployments and Azure AI Search once, to catch wrong keys or deployment names early. |
 | `preview [--take 5] [--since 2025-01-01]` | Prints the exact text that will be embedded for each issue. Read-only. |
 | `seed [--yes]` | Creates 25 realistic demo tickets for a fictional web shop (EcesChocolateShop), with comments and statuses, including a few near-duplicates. Without `--yes` it is a dry run; existing seed tickets are skipped. Use it on a test project. |
-| `index [--recreate] [--since 2025-01-01] [--batch 16]` | Creates the index if needed, then embeds and uploads the issues. Safe to run again: existing issues are overwritten. Use `--recreate` after changing the index schema. |
+| `index [--recreate] [--batch 16]` | Full sync: creates the index if needed, embeds and uploads every issue, and removes issues deleted in Jira. Use `--recreate` after changing the index schema. |
+| `sync [--batch 16]` | Incremental sync: only uploads issues changed since the newest one in the index, then removes deleted issues. Cheap to run often. |
 | `search "query" [--top 5] [--filter "Status eq 'Done'"]` | Runs a hybrid search and prints the matches with their scores. |
 | `ask "question" [--resolved]` | Answers a question from the index, like the `ask_jira_knowledge_base` tool. |
 
@@ -173,7 +174,15 @@ dotnet JiraMCPServer.Ingestion/bin/Debug/net10.0/JiraMCPServer.Ingestion.dll ind
 dotnet JiraMCPServer.Ingestion/bin/Debug/net10.0/JiraMCPServer.Ingestion.dll ask "How did we fix the checkout timeout with 3-D Secure?"
 ```
 
-**The index is not updated automatically.** Issues created or changed in Jira (including through `create_work_item`) are only searchable after you run `index` again.
+### Keeping the index up to date
+
+The index is a copy of Jira, so it has to be kept in step:
+
+- **Changed issues**: `sync` reads the newest `Updated` date already in the index and asks Jira only for issues updated since then (minus one day, because JQL dates have minute precision and use the Jira user's time zone). The index itself is the checkpoint, so there is no state file to lose.
+- **Deleted issues**: Jira's search never returns deleted issues, so `sync` compares all issue keys in Jira with all keys in the index and removes the extras. If Jira returns no keys at all (wrong project, lost permissions), nothing is deleted.
+- **New issues from the MCP server**: `create_work_item` indexes the new issue right away, so the next duplicate check or question already finds it. If indexing fails, the issue is still created and the response contains a `searchIndexWarning`.
+
+Issues created or changed directly in Jira are only searchable after the next `sync`. Run it on a schedule (Windows Task Scheduler, cron) or, as a next step, trigger it from Jira webhooks.
 
 ## Troubleshooting
 
@@ -184,8 +193,8 @@ dotnet JiraMCPServer.Ingestion/bin/Debug/net10.0/JiraMCPServer.Ingestion.dll ask
 - **Build fails with "file is locked"**: the MCP client is still running the old server. Stop it in the client, rebuild, then restart it.
 - **Don't use `dotnet run` as the command**: build output goes to stdout and corrupts the MCP protocol stream. Point the client at the built `.exe` / `.dll` instead.
 - **"Knowledge base tools disabled, missing configuration: …"** (in the client's MCP log): fill in the `Foundry__*` and `Search__*` settings, or ignore it if you only need the Jira tools.
-- **`ask` says "I could not find any Jira issues related to this question"**: either nothing relevant is indexed, or the index is out of date. Run `index` again, and try `search` to see the relevance scores.
-- **503 "Unable to get service usage to enforce quota" from Azure AI Search**: a temporary problem on the Search service side, seen on the Free tier. Wait a while and run `index` again.
+- **`ask` says "I could not find any Jira issues related to this question"**: either nothing relevant is indexed, or the index is out of date. Run `sync`, and try `search` to see the relevance scores.
+- **503 "Unable to get service usage to enforce quota" from Azure AI Search**: a temporary problem on the Search service side, seen on the Free tier. Wait a while and run `sync` again; already indexed issues are simply overwritten.
 - **"Access is denied" when running a freshly built `.exe`**: some managed Windows machines block new executables. Run the `.dll` with `dotnet` instead.
 
 ## Project layout

@@ -1,3 +1,4 @@
+using Azure;
 using Azure.Search.Documents;
 using Azure.Search.Documents.Indexes;
 using Azure.Search.Documents.Indexes.Models;
@@ -78,6 +79,61 @@ public sealed class JiraSearchIndex(
     /// <summary>Number of documents currently in the index.</summary>
     public async Task<long> CountAsync(CancellationToken ct = default) =>
         (await _searchClient.GetDocumentCountAsync(ct)).Value;
+
+    /// <summary>
+    /// The newest <see cref="JiraSearchDocument.Updated"/> date in the index, or null when the index is empty or
+    /// does not exist yet. This is the sync "checkpoint": the index itself remembers how far we got, so there is
+    /// no separate state file to lose or keep in step.
+    /// </summary>
+    public async Task<DateTimeOffset?> GetLastUpdatedAsync(CancellationToken ct = default)
+    {
+        var searchOptions = new SearchOptions { Size = 1, OrderBy = { $"{nameof(JiraSearchDocument.Updated)} desc" } };
+        searchOptions.Select.Add(nameof(JiraSearchDocument.Updated));
+
+        try
+        {
+            var response = await _searchClient.SearchAsync<JiraSearchDocument>("*", searchOptions, ct);
+            await foreach (var result in response.Value.GetResultsAsync())
+            {
+                return result.Document.Updated;
+            }
+            return null;
+        }
+        catch (RequestFailedException e) when (e.Status == 404)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The keys of all documents in the index.</summary>
+    /// <remarks>Paging with Skip works up to 100,000 documents, which is plenty for a single Jira project.</remarks>
+    public async Task<HashSet<string>> GetAllKeysAsync(CancellationToken ct = default)
+    {
+        const int pageSize = 1000;
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        while (true)
+        {
+            var searchOptions = new SearchOptions { Size = pageSize, Skip = keys.Count, OrderBy = { nameof(JiraSearchDocument.Key) } };
+            searchOptions.Select.Add(nameof(JiraSearchDocument.Key));
+
+            var response = await _searchClient.SearchAsync<JiraSearchDocument>("*", searchOptions, ct);
+            var before = keys.Count;
+            await foreach (var result in response.Value.GetResultsAsync())
+            {
+                keys.Add(result.Document.Key);
+            }
+
+            if (keys.Count - before < pageSize) return keys;
+        }
+    }
+
+    /// <summary>Removes documents by issue key. Keys that are not in the index are ignored.</summary>
+    public async Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
+    {
+        if (keys.Count == 0) return;
+        await _searchClient.DeleteDocumentsAsync(nameof(JiraSearchDocument.Key), keys, cancellationToken: ct);
+    }
 
     /// <summary>
     /// Embeds the issues in one call to the embedding model and uploads them. An issue that is already in the

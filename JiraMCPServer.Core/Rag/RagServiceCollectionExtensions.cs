@@ -20,6 +20,7 @@ public static class RagServiceCollectionExtensions
         if (missing.Count > 0) return missing;
 
         services.AddSingleton<JiraKnowledgeBase>();
+        services.AddSingleton<JiraIndexSync>();
         return missing;
     }
 }

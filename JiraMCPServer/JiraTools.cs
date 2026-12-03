@@ -1,7 +1,9 @@
 ﻿using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using JiraMCPServer.Core.Jira;
 using JiraMCPServer.Core.Rag;
+using JiraMCPServer.Core.Search;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
@@ -71,6 +73,28 @@ public class JiraTools
         }
 
         var workItem = await jiraApiService.CreateWorkItemAsync(name, description, issueTypeId, statusId);
-        return JsonSerializer.Serialize(workItem);
+
+        // Without the knowledge base there is nothing to index, so return Jira's response as before.
+        var sync = services.GetService<JiraIndexSync>();
+        if (sync is null)
+        {
+            return JsonSerializer.Serialize(workItem);
+        }
+
+        // Index the new issue right away, so the next duplicate check or question already finds it.
+        // Creating the issue has already succeeded, so a search problem must not turn this into an error.
+        var result = JsonNode.Parse(workItem)!.AsObject();
+        var key = result["key"]!.GetValue<string>();
+        try
+        {
+            result["searchIndexed"] = await sync.IndexIssueAsync(key, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            result["searchIndexed"] = false;
+            result["searchIndexWarning"] = $"The work item was created but could not be added to the search index: {e.Message}";
+        }
+
+        return result.ToJsonString();
     }
 }

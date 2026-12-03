@@ -58,12 +58,12 @@ public static class SearchCommands
     }
 
     /// <summary>
-    /// Creates the index if needed, then reads issues from Jira and uploads them in batches.
+    /// Brings the index up to date with Jira: uploads new and changed issues and removes deleted ones.
     /// </summary>
+    /// <param name="full">Re-index every issue instead of only those changed since the last sync.</param>
     /// <param name="recreate">Delete the index first. Needed after changing a field's type or the vector size.</param>
-    /// <param name="since">Only issues updated since this date; null indexes the whole project.</param>
-    public static async Task<int> IndexAsync(
-        JiraApiService jira, JiraSearchIndex index, bool recreate, DateTimeOffset? since, int batchSize)
+    public static async Task<int> SyncAsync(
+        JiraIndexSync sync, JiraSearchIndex index, bool full, bool recreate, int batchSize)
     {
         if (recreate)
         {
@@ -72,33 +72,20 @@ public static class SearchCommands
             catch (RequestFailedException e) when (e.Status == 404) { /* nothing to delete */ }
         }
 
-        Console.WriteLine($"Creating or updating index '{index.IndexName}'...");
-        await index.EnsureIndexAsync();
-
-        var total = 0;
-        var batch = new List<JiraIssueDocument>(batchSize);
         try
         {
-            await foreach (var issue in jira.GetIssuesForIndexingAsync(since))
-            {
-                batch.Add(issue);
-                if (batch.Count == batchSize)
-                {
-                    total += await UploadBatchAsync(index, batch);
-                }
-            }
-            total += await UploadBatchAsync(index, batch);
+            var result = await sync.SyncAsync(full, batchSize, Console.WriteLine);
+            // No document count here: Azure AI Search updates it a few seconds after a change, so it would look wrong.
+            Console.WriteLine($"Indexed {result.Indexed} issue(s), removed {result.Deleted.Count}.");
+            return 0;
         }
         catch (RequestFailedException e)
         {
             // The SDK has already retried transient errors (429, 503) a few times before we get here.
-            Console.Error.WriteLine($"Azure AI Search rejected the upload ({e.Status}): {e.Message.Split('\n')[0]}");
-            Console.Error.WriteLine($"{total} issue(s) were indexed before the error. Running 'index' again is safe.");
+            Console.Error.WriteLine($"Azure AI Search rejected the request ({e.Status}): {e.Message.Split('\n')[0]}");
+            Console.Error.WriteLine("Running the command again is safe: already indexed issues are simply overwritten.");
             return 1;
         }
-
-        Console.WriteLine(total == 0 ? "No issues to index." : $"Indexed {total} issue(s).");
-        return 0;
     }
 
     /// <summary>Runs a hybrid search and prints the results with their scores.</summary>
@@ -140,18 +127,6 @@ public static class SearchCommands
         }
 
         return 0;
-    }
-
-    private static async Task<int> UploadBatchAsync(JiraSearchIndex index, List<JiraIssueDocument> batch)
-    {
-        if (batch.Count == 0) return 0;
-
-        await index.UploadAsync(batch);
-        Console.WriteLine($"  uploaded {batch.Count}: {batch[0].Key} .. {batch[^1].Key}");
-
-        var count = batch.Count;
-        batch.Clear();
-        return count;
     }
 
     private static async Task<bool> RunCheckAsync(string name, Func<Task<string>> check)

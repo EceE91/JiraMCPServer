@@ -21,9 +21,13 @@ using Microsoft.Extensions.Logging;
 //   check
 //     Calls Jira, both Foundry deployments and Azure AI Search once, to catch wrong keys early.
 //
-//   index [--recreate] [--since 2025-01-01] [--batch 16]
-//     Creates the search index if needed, then embeds the issues and uploads them. Safe to run again:
-//     issues that are already indexed are overwritten.
+//   index [--recreate] [--batch 16]
+//     Full sync: creates the search index if needed, then embeds and uploads every issue and removes issues
+//     that were deleted in Jira. Use --recreate after changing the index schema.
+//
+//   sync [--batch 16]
+//     Incremental sync: only uploads issues changed since the newest one already in the index, then removes
+//     deleted issues. Safe to run as often as you like, e.g. from a scheduled task.
 //
 //   search "checkout fails with a 500 error" [--top 5] [--filter "Status eq 'Done'"]
 //     Runs a hybrid (keyword + vector) search with semantic reranking and prints the matches.
@@ -42,7 +46,7 @@ builder.Logging.AddFilter("Azure", LogLevel.Warning);
 
 var missing = builder.Services.AddJiraApi(builder.Configuration).ToList();
 // preview and seed only need Jira, so Foundry and Search settings are only required for the other commands.
-if (command is "check" or "index" or "search" or "ask")
+if (command is "check" or "index" or "sync" or "search" or "ask")
 {
     missing.AddRange(builder.Services.AddJiraKnowledgeBase(builder.Configuration));
 }
@@ -75,12 +79,13 @@ switch (command)
             host.Services.GetRequiredService<JiraSearchIndex>());
 
     case "index":
-        return await SearchCommands.IndexAsync(
-            jira,
+    case "sync":
+        return await SearchCommands.SyncAsync(
+            host.Services.GetRequiredService<JiraIndexSync>(),
             host.Services.GetRequiredService<JiraSearchIndex>(),
+            full: command == "index",
             recreate: args.Contains("--recreate"),
-            since: DateTimeOffset.TryParse(GetOption(args, "--since"), out var indexSince) ? indexSince : null,
-            batchSize: int.TryParse(GetOption(args, "--batch"), out var b) && b > 0 ? b : 16);
+            batchSize: int.TryParse(GetOption(args, "--batch"), out var b) && b > 0 ? b : JiraIndexSync.DefaultBatchSize);
 
     case "search":
         var query = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
@@ -106,7 +111,7 @@ switch (command)
             host.Services.GetRequiredService<JiraKnowledgeBase>(), question, onlyResolved: args.Contains("--resolved"));
 
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, search, ask");
+        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, sync, search, ask");
         return 1;
 }
 
