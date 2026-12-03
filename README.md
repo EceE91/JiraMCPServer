@@ -184,6 +184,26 @@ The index is a copy of Jira, so it has to be kept in step:
 
 Issues created or changed directly in Jira are only searchable after the next `sync`. Run it on a schedule (Windows Task Scheduler, cron) or, as a next step, trigger it from Jira webhooks.
 
+## Code style and security checks
+
+**Formatting** uses [CSharpier](https://csharpier.com), installed as a local .NET tool (`dotnet-tools.json`, settings in `.csharpierrc.json`):
+
+```bash
+dotnet tool restore
+dotnet csharpier check .    # report files that are not formatted
+dotnet csharpier format .   # format them
+```
+
+Rider and VS Code have CSharpier plugins that format on save.
+
+**Vulnerable packages**: NuGet audit (`Directory.Build.props`) checks every package, including transitive ones, against the GitHub Advisory Database on each restore. High and critical vulnerabilities fail the build. For a full report:
+
+```bash
+dotnet list package --vulnerable --include-transitive
+```
+
+If a private feed in your global NuGet config breaks that command, add `--source https://api.nuget.org/v3/index.json`.
+
 ## Troubleshooting
 
 - **"You must install or update .NET to run this application"**: the client can't find the .NET 10 runtime, usually because it was installed per-user (e.g. by Rider into `%USERPROFILE%\.dotnet`). Either install .NET 10 system-wide, add `"env": { "DOTNET_ROOT": "C:\\Users\\<you>\\.dotnet" }` to the server entry, or use that folder's `dotnet.exe` as the `command` with the `.dll` path in `args`.
