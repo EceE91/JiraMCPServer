@@ -17,7 +17,8 @@ public static class SearchCommands
         JiraApiService jira,
         IEmbeddingGenerator<string, Embedding<float>> embeddings,
         IChatClient chat,
-        JiraSearchIndex index)
+        JiraSearchIndex index
+    )
     {
         var ok = true;
 
@@ -33,7 +34,8 @@ public static class SearchCommands
             return vector.Length == JiraSearchDocument.EmbeddingDimensions
                 ? $"{vector.Length} dimensions"
                 : throw new InvalidOperationException(
-                    $"Got {vector.Length} dimensions, but the index expects {JiraSearchDocument.EmbeddingDimensions}.");
+                    $"Got {vector.Length} dimensions, but the index expects {JiraSearchDocument.EmbeddingDimensions}."
+                );
         });
 
         ok &= await RunCheckAsync("Foundry chat", async () =>
@@ -63,13 +65,23 @@ public static class SearchCommands
     /// <param name="full">Re-index every issue instead of only those changed since the last sync.</param>
     /// <param name="recreate">Delete the index first. Needed after changing a field's type or the vector size.</param>
     public static async Task<int> SyncAsync(
-        JiraIndexSync sync, JiraSearchIndex index, bool full, bool recreate, int batchSize)
+        JiraIndexSync sync,
+        JiraSearchIndex index,
+        bool full,
+        bool recreate,
+        int batchSize
+    )
     {
         if (recreate)
         {
             Console.WriteLine($"Deleting index '{index.IndexName}'...");
-            try { await index.DeleteIndexAsync(); }
-            catch (RequestFailedException e) when (e.Status == 404) { /* nothing to delete */ }
+            try
+            {
+                await index.DeleteIndexAsync();
+            }
+            catch (RequestFailedException e) when (e.Status == 404)
+            { /* nothing to delete */
+            }
         }
 
         try
@@ -83,7 +95,9 @@ public static class SearchCommands
         {
             // The SDK has already retried transient errors (429, 503) a few times before we get here.
             Console.Error.WriteLine($"Azure AI Search rejected the request ({e.Status}): {e.Message.Split('\n')[0]}");
-            Console.Error.WriteLine("Running the command again is safe: already indexed issues are simply overwritten.");
+            Console.Error.WriteLine(
+                "Running the command again is safe: already indexed issues are simply overwritten."
+            );
             return 1;
         }
     }
@@ -102,8 +116,10 @@ public static class SearchCommands
         {
             var doc = hit.Document;
             Console.WriteLine($"{rank}. [{doc.Key}] {doc.Summary}");
-            Console.WriteLine($"   {doc.IssueType} | {doc.Status}{(doc.Resolution is null ? "" : $" ({doc.Resolution})")}" +
-                              $" | reranker {hit.RerankerScore:0.00} | score {hit.Score:0.000}");
+            Console.WriteLine(
+                $"   {doc.IssueType} | {doc.Status}{(doc.Resolution is null ? "" : $" ({doc.Resolution})")}"
+                    + $" | reranker {hit.RerankerScore:0.00} | score {hit.Score:0.000}"
+            );
             Console.WriteLine($"   {doc.Url}");
         }
 
@@ -113,7 +129,10 @@ public static class SearchCommands
     /// <summary>Answers a question with the knowledge base and prints the answer and its sources.</summary>
     public static async Task<int> AskAsync(JiraKnowledgeBase knowledgeBase, string question, bool onlyResolved)
     {
-        var answer = await knowledgeBase.AskAsync(question, filter: onlyResolved ? JiraKnowledgeBase.ResolvedFilter : null);
+        var answer = await knowledgeBase.AskAsync(
+            question,
+            filter: onlyResolved ? JiraKnowledgeBase.ResolvedFilter : null
+        );
 
         Console.WriteLine(answer.Answer);
         if (answer.Sources.Count > 0)
@@ -122,7 +141,9 @@ public static class SearchCommands
             Console.WriteLine("Sources:");
             foreach (var hit in answer.Sources)
             {
-                Console.WriteLine($"  [{hit.Document.Key}] {hit.Document.Summary} (relevance {hit.RerankerScore:0.00}) {hit.Document.Url}");
+                Console.WriteLine(
+                    $"  [{hit.Document.Key}] {hit.Document.Summary} (relevance {hit.RerankerScore:0.00}) {hit.Document.Url}"
+                );
             }
         }
 

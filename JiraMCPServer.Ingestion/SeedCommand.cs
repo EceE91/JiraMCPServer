@@ -11,7 +11,8 @@ public sealed record SeedIssue(
     string Description,
     string Status,
     string[] Labels,
-    string[] Comments);
+    string[] Comments
+);
 
 /// <summary>
 /// Creates realistic demo tickets (resolved bugs with root causes, open near-duplicates, stories, tasks)
@@ -26,13 +27,14 @@ public static class SeedCommand
     {
         var seedIssues = JsonSerializer.Deserialize<List<SeedIssue>>(
             await File.ReadAllTextAsync(seedFile),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        ) ?? [];
 
         // Issue type names differ between project templates (e.g. not every project has "Bug"),
         // so map names to ids and fall back to "Task", keeping the original type as a label.
         var issueTypes = (await jira.GetIssueTypesAsync()).Where(t => !t.IsSubtask).ToList();
         var fallbackType = issueTypes.FirstOrDefault(t => t.Name.Equals("Task", StringComparison.OrdinalIgnoreCase))
-                           ?? issueTypes.First();
+            ?? issueTypes.First();
 
         var alreadySeeded = (await jira.GetIssuesWithLabelAsync(SeedLabel))
             .SelectMany(issue => issue.Labels)
@@ -40,15 +42,19 @@ public static class SeedCommand
             .ToHashSet();
 
         var toCreate = seedIssues.Where(s => !alreadySeeded.Contains(s.Id)).ToList();
-        Console.WriteLine($"{seedIssues.Count} seed issue(s) in {Path.GetFileName(seedFile)}, " +
-                          $"{seedIssues.Count - toCreate.Count} already in Jira, {toCreate.Count} to create.");
+        Console.WriteLine(
+            $"{seedIssues.Count} seed issue(s) in {Path.GetFileName(seedFile)}, "
+                + $"{seedIssues.Count - toCreate.Count} already in Jira, {toCreate.Count} to create."
+        );
 
         if (!apply)
         {
             foreach (var seed in toCreate)
             {
                 var type = ResolveType(seed, issueTypes, fallbackType);
-                Console.WriteLine($"  {seed.Id} [{type.Name} -> {seed.Status}] {seed.Summary} ({seed.Comments.Length} comment(s))");
+                Console.WriteLine(
+                    $"  {seed.Id} [{type.Name} -> {seed.Status}] {seed.Summary} ({seed.Comments.Length} comment(s))"
+                );
             }
             Console.WriteLine("Dry run: nothing was created. Run again with --yes to create these issues.");
             return 0;
@@ -75,7 +81,8 @@ public static class SeedCommand
             if (!seed.Status.Equals("To Do", StringComparison.OrdinalIgnoreCase))
             {
                 var warning = await jira.TransitionToStatusNameAsync(key, seed.Status);
-                if (warning is not null) warnings.Add($"{key}: {warning}");
+                if (warning is not null)
+                    warnings.Add($"{key}: {warning}");
             }
 
             Console.WriteLine($"  Created {key} ({seed.Id}) [{type.Name} -> {seed.Status}] {seed.Summary}");

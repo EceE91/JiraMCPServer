@@ -25,27 +25,33 @@ public static class FoundryServiceCollectionExtensions
         var options = section.Get<FoundryOptions>() ?? new FoundryOptions();
 
         var missing = new List<string>();
-        if (string.IsNullOrWhiteSpace(options.Endpoint)) missing.Add("Foundry__Endpoint");
-        if (string.IsNullOrWhiteSpace(options.ApiKey)) missing.Add("Foundry__ApiKey");
-        if (string.IsNullOrWhiteSpace(options.EmbeddingDeployment)) missing.Add("Foundry__EmbeddingDeployment");
-        if (string.IsNullOrWhiteSpace(options.ChatDeployment)) missing.Add("Foundry__ChatDeployment");
-        if (missing.Count > 0) return missing;
+        if (string.IsNullOrWhiteSpace(options.Endpoint))
+            missing.Add("Foundry__Endpoint");
+        if (string.IsNullOrWhiteSpace(options.ApiKey))
+            missing.Add("Foundry__ApiKey");
+        if (string.IsNullOrWhiteSpace(options.EmbeddingDeployment))
+            missing.Add("Foundry__EmbeddingDeployment");
+        if (string.IsNullOrWhiteSpace(options.ChatDeployment))
+            missing.Add("Foundry__ChatDeployment");
+        if (missing.Count > 0)
+            return missing;
 
         services.Configure<FoundryOptions>(section);
 
         services.AddSingleton(_ => new OpenAIClient(
             new ApiKeyCredential(options.ApiKey),
-            new OpenAIClientOptions { Endpoint = ToV1Endpoint(options.Endpoint) }));
+            new OpenAIClientOptions { Endpoint = ToV1Endpoint(options.Endpoint) }
+        ));
 
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
             sp.GetRequiredService<OpenAIClient>()
                 .GetEmbeddingClient(options.EmbeddingDeployment)
-                .AsIEmbeddingGenerator());
+                .AsIEmbeddingGenerator()
+        );
 
         services.AddSingleton<IChatClient>(sp =>
-            sp.GetRequiredService<OpenAIClient>()
-                .GetChatClient(options.ChatDeployment)
-                .AsIChatClient());
+            sp.GetRequiredService<OpenAIClient>().GetChatClient(options.ChatDeployment).AsIChatClient()
+        );
 
         return missing;
     }
@@ -53,6 +59,8 @@ public static class FoundryServiceCollectionExtensions
     private static Uri ToV1Endpoint(string endpoint)
     {
         var trimmed = endpoint.TrimEnd('/');
-        return new Uri(trimmed.EndsWith("/openai/v1", StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + "/openai/v1");
+        return new Uri(
+            trimmed.EndsWith("/openai/v1", StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + "/openai/v1"
+        );
     }
 }

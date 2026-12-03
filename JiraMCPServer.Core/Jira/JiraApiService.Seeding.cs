@@ -20,23 +20,28 @@ public partial class JiraApiService
 
         // The createmeta endpoint returns the list as "issueTypes" (older responses use "values").
         var root = doc.RootElement;
-        var list = root.TryGetProperty("issueTypes", out var issueTypes) ? issueTypes
-                 : root.TryGetProperty("values", out var values) ? values
-                 : default;
+        var list =
+            root.TryGetProperty("issueTypes", out var issueTypes) ? issueTypes
+            : root.TryGetProperty("values", out var values) ? values
+            : default;
 
-        if (list.ValueKind != JsonValueKind.Array) return [];
+        if (list.ValueKind != JsonValueKind.Array)
+            return [];
 
         return list.EnumerateArray()
             .Select(t => new JiraIssueType(
                 Id: t.GetProperty("id").GetString()!,
                 Name: t.GetProperty("name").GetString()!,
-                IsSubtask: t.TryGetProperty("subtask", out var subtask) && subtask.GetBoolean()))
+                IsSubtask: t.TryGetProperty("subtask", out var subtask) && subtask.GetBoolean()
+            ))
             .ToList();
     }
 
     /// <summary>Returns the keys and labels of all issues in the project that have the given label.</summary>
     public async Task<IReadOnlyList<(string Key, IReadOnlyList<string> Labels)>> GetIssuesWithLabelAsync(
-        string label, CancellationToken cancellationToken = default)
+        string label,
+        CancellationToken cancellationToken = default
+    )
     {
         var httpClient = CreateAuthenticatedClient();
         var jql = Uri.EscapeDataString($"project = {_projectKey} AND labels = \"{label}\"");
@@ -46,7 +51,9 @@ public partial class JiraApiService
         string? nextPageToken = null;
         do
         {
-            var url = nextPageToken is null ? baseUrl : $"{baseUrl}&nextPageToken={Uri.EscapeDataString(nextPageToken)}";
+            var url = nextPageToken is null
+                ? baseUrl
+                : $"{baseUrl}&nextPageToken={Uri.EscapeDataString(nextPageToken)}";
             var response = await httpClient.GetAsync(url, cancellationToken);
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
             EnsureSuccessWithBody(response, content);
@@ -54,8 +61,13 @@ public partial class JiraApiService
             using var page = JsonDocument.Parse(content);
             foreach (var issue in page.RootElement.GetProperty("issues").EnumerateArray())
             {
-                var labels = issue.GetProperty("fields").GetProperty("labels").EnumerateArray()
-                    .Select(l => l.GetString()).OfType<string>().ToList();
+                var labels = issue
+                    .GetProperty("fields")
+                    .GetProperty("labels")
+                    .EnumerateArray()
+                    .Select(l => l.GetString())
+                    .OfType<string>()
+                    .ToList();
                 result.Add((issue.GetProperty("key").GetString()!, labels));
             }
 
@@ -73,8 +85,12 @@ public partial class JiraApiService
     /// Unlike <see cref="CreateWorkItemAsync"/>, this does not move the issue to a status afterwards.
     /// </summary>
     public async Task<string> CreateIssueAsync(
-        string summary, string? description, string issueTypeId, IEnumerable<string> labels,
-        CancellationToken cancellationToken = default)
+        string summary,
+        string? description,
+        string issueTypeId,
+        IEnumerable<string> labels,
+        CancellationToken cancellationToken = default
+    )
     {
         var fields = new JsonObject
         {
@@ -88,7 +104,11 @@ public partial class JiraApiService
             fields["description"] = AdfConverter.FromPlainText(description);
         }
 
-        var content = await PostJsonAsync($"{_baseUrl}/rest/api/3/issue", new JsonObject { ["fields"] = fields }, cancellationToken);
+        var content = await PostJsonAsync(
+            $"{_baseUrl}/rest/api/3/issue",
+            new JsonObject { ["fields"] = fields },
+            cancellationToken
+        );
         using var created = JsonDocument.Parse(content);
         return created.RootElement.GetProperty("key").GetString()!;
     }
@@ -106,7 +126,10 @@ public partial class JiraApiService
     /// When an issue reaches a "done" status, Jira sets its resolution automatically in most workflows.
     /// </summary>
     public async Task<string?> TransitionToStatusNameAsync(
-        string issueKey, string statusName, CancellationToken cancellationToken = default)
+        string issueKey,
+        string statusName,
+        CancellationToken cancellationToken = default
+    )
     {
         var httpClient = CreateAuthenticatedClient();
         var transitionsUrl = $"{_baseUrl}/rest/api/3/issue/{issueKey}/transitions";
@@ -118,11 +141,19 @@ public partial class JiraApiService
         using var doc = JsonDocument.Parse(content);
         var transitions = doc.RootElement.GetProperty("transitions").EnumerateArray().ToList();
         var match = transitions.FirstOrDefault(t =>
-            string.Equals(t.GetProperty("to").GetProperty("name").GetString(), statusName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(
+                t.GetProperty("to").GetProperty("name").GetString(),
+                statusName,
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
 
         if (match.ValueKind == JsonValueKind.Undefined)
         {
-            var available = string.Join(", ", transitions.Select(t => t.GetProperty("to").GetProperty("name").GetString()));
+            var available = string.Join(
+                ", ",
+                transitions.Select(t => t.GetProperty("to").GetProperty("name").GetString())
+            );
             return $"no transition to '{statusName}' (available: {available})";
         }
 

@@ -18,14 +18,21 @@ public static class AzureSearchServiceCollectionExtensions
         var options = section.Get<AzureSearchOptions>() ?? new AzureSearchOptions();
 
         var missing = new List<string>();
-        if (string.IsNullOrWhiteSpace(options.Endpoint)) missing.Add("Search__Endpoint");
-        if (string.IsNullOrWhiteSpace(options.ApiKey)) missing.Add("Search__ApiKey");
-        if (string.IsNullOrWhiteSpace(options.IndexName)) missing.Add("Search__IndexName");
-        if (missing.Count > 0) return missing;
+        if (string.IsNullOrWhiteSpace(options.Endpoint))
+            missing.Add("Search__Endpoint");
+        if (string.IsNullOrWhiteSpace(options.ApiKey))
+            missing.Add("Search__ApiKey");
+        if (string.IsNullOrWhiteSpace(options.IndexName))
+            missing.Add("Search__IndexName");
+        if (missing.Count > 0)
+            return missing;
 
         services.Configure<AzureSearchOptions>(section);
 
-        services.AddSingleton(_ => new SearchIndexClient(new Uri(options.Endpoint), new AzureKeyCredential(options.ApiKey)));
+        services.AddSingleton(_ => new SearchIndexClient(
+            new Uri(options.Endpoint),
+            new AzureKeyCredential(options.ApiKey)
+        ));
         services.AddSingleton<JiraSearchIndex>();
 
         return missing;

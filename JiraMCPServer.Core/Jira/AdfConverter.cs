@@ -20,8 +20,10 @@ public static class AdfConverter
     public static string? ToPlainText(JsonElement adf)
     {
         // Older APIs and some fields return plain strings instead of ADF.
-        if (adf.ValueKind == JsonValueKind.String) return Normalize(adf.GetString());
-        if (adf.ValueKind != JsonValueKind.Object) return null;
+        if (adf.ValueKind == JsonValueKind.String)
+            return Normalize(adf.GetString());
+        if (adf.ValueKind != JsonValueKind.Object)
+            return null;
 
         var builder = new StringBuilder();
         AppendNode(builder, adf, listPrefix: null);
@@ -44,11 +46,9 @@ public static class AdfConverter
             var lines = block.Split('\n');
             if (lines.All(l => l.StartsWith("- ")))
             {
-                var items = lines.Select(l => (JsonNode)new JsonObject
-                {
-                    ["type"] = "listItem",
-                    ["content"] = new JsonArray(Paragraph([l[2..]])),
-                });
+                var items = lines.Select(l =>
+                    (JsonNode)new JsonObject { ["type"] = "listItem", ["content"] = new JsonArray(Paragraph([l[2..]])) }
+                );
                 content.Add(new JsonObject { ["type"] = "bulletList", ["content"] = new JsonArray(items.ToArray()) });
             }
             else
@@ -57,16 +57,23 @@ public static class AdfConverter
             }
         }
 
-        return new JsonObject { ["type"] = "doc", ["version"] = 1, ["content"] = content };
+        return new JsonObject
+        {
+            ["type"] = "doc",
+            ["version"] = 1,
+            ["content"] = content,
+        };
 
         static JsonObject Paragraph(IReadOnlyList<string> lines)
         {
             var inline = new JsonArray();
             for (var i = 0; i < lines.Count; i++)
             {
-                if (i > 0) inline.Add(new JsonObject { ["type"] = "hardBreak" });
+                if (i > 0)
+                    inline.Add(new JsonObject { ["type"] = "hardBreak" });
                 // ADF rejects empty text nodes, so skip blank lines inside a block.
-                if (lines[i].Length > 0) inline.Add(new JsonObject { ["type"] = "text", ["text"] = lines[i] });
+                if (lines[i].Length > 0)
+                    inline.Add(new JsonObject { ["type"] = "text", ["text"] = lines[i] });
             }
             return new JsonObject { ["type"] = "paragraph", ["content"] = inline };
         }
@@ -143,12 +150,13 @@ public static class AdfConverter
             case "table":
                 foreach (var row in Children(node))
                 {
-                    var cells = Children(row).Select(cell =>
-                    {
-                        var cellText = new StringBuilder();
-                        AppendChildren(cellText, cell, listPrefix);
-                        return cellText.ToString().Trim().ReplaceLineEndings(" ");
-                    });
+                    var cells = Children(row)
+                        .Select(cell =>
+                        {
+                            var cellText = new StringBuilder();
+                            AppendChildren(cellText, cell, listPrefix);
+                            return cellText.ToString().Trim().ReplaceLineEndings(" ");
+                        });
                     builder.Append(string.Join(" | ", cells)).Append('\n');
                 }
                 builder.Append('\n');
@@ -186,7 +194,8 @@ public static class AdfConverter
         }
 
         // End the list with a blank line, unless it is nested inside another list item.
-        if (parentPrefix is null) builder.Append('\n');
+        if (parentPrefix is null)
+            builder.Append('\n');
     }
 
     private static void AppendChildren(StringBuilder builder, JsonElement node, string? listPrefix)
@@ -207,8 +216,7 @@ public static class AdfConverter
             ? content.EnumerateArray()
             : [];
 
-    private static bool IsList(JsonElement node) =>
-        GetString(node, "type") is "bulletList" or "orderedList";
+    private static bool IsList(JsonElement node) => GetString(node, "type") is "bulletList" or "orderedList";
 
     private static string? GetString(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
@@ -216,15 +224,19 @@ public static class AdfConverter
             : null;
 
     private static string? GetAttr(JsonElement node, string attribute) =>
-        node.TryGetProperty("attrs", out var attrs) && attrs.ValueKind == JsonValueKind.Object &&
-        attrs.TryGetProperty(attribute, out var value)
-            ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText()
+        node.TryGetProperty("attrs", out var attrs)
+        && attrs.ValueKind == JsonValueKind.Object
+        && attrs.TryGetProperty(attribute, out var value)
+            ? value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : value.GetRawText()
             : null;
 
     /// <summary>Trims the text and collapses runs of three or more line breaks into a single blank line.</summary>
     private static string? Normalize(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
 
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(l => l.TrimEnd());
         var result = new StringBuilder();
@@ -232,7 +244,8 @@ public static class AdfConverter
         foreach (var line in lines)
         {
             blankLines = line.Length == 0 ? blankLines + 1 : 0;
-            if (blankLines <= 1) result.Append(line).Append('\n');
+            if (blankLines <= 1)
+                result.Append(line).Append('\n');
         }
         return result.ToString().Trim();
     }

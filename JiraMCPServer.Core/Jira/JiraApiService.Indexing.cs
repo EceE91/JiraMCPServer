@@ -11,8 +11,8 @@ namespace JiraMCPServer.Core.Jira;
 public partial class JiraApiService
 {
     private const string IndexingFields =
-        "summary,description,issuetype,status,resolution,resolutiondate,priority,labels," +
-        "assignee,reporter,created,updated,comment";
+        "summary,description,issuetype,status,resolution,resolutiondate,priority,labels,"
+        + "assignee,reporter,created,updated,comment";
 
     /// <summary>
     /// Streams every issue in the configured project, oldest update first, via GET /rest/api/3/search/jql.
@@ -26,7 +26,8 @@ public partial class JiraApiService
     /// </remarks>
     public IAsyncEnumerable<JiraIssueDocument> GetIssuesForIndexingAsync(
         DateTimeOffset? updatedSince = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         var jql = $"project = {_projectKey}";
         if (updatedSince is { } since)
@@ -44,13 +45,17 @@ public partial class JiraApiService
     /// consistent: an issue created a moment ago is often not returned by JQL yet, while the issue endpoint
     /// returns it immediately.
     /// </remarks>
-    public async Task<JiraIssueDocument?> GetIssueForIndexingAsync(string issueKey, CancellationToken cancellationToken = default)
+    public async Task<JiraIssueDocument?> GetIssueForIndexingAsync(
+        string issueKey,
+        CancellationToken cancellationToken = default
+    )
     {
         var httpClient = CreateAuthenticatedClient();
         var url = $"{_baseUrl}/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields={IndexingFields}";
 
         var response = await httpClient.GetAsync(url, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
 
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         EnsureSuccessWithBody(response, content);
@@ -70,13 +75,18 @@ public partial class JiraApiService
         var url = $"{_baseUrl}/rest/api/3/issue/{Uri.EscapeDataString(issueKey)}?fields=summary";
 
         var response = await httpClient.GetAsync(url, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return false;
 
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         EnsureSuccessWithBody(response, content);
 
         using var issue = JsonDocument.Parse(content);
-        return string.Equals(issue.RootElement.GetProperty("key").GetString(), issueKey, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(
+            issue.RootElement.GetProperty("key").GetString(),
+            issueKey,
+            StringComparison.OrdinalIgnoreCase
+        );
     }
 
     /// <summary>
@@ -89,8 +99,15 @@ public partial class JiraApiService
         var jql = $"project = {_projectKey}";
 
         // Only the key is needed, so ask for a single small field and large pages.
-        await foreach (var key in SearchIssuesAsync(jql, "summary", pageSize: 1000,
-                           (_, issue, _) => Task.FromResult(issue.GetProperty("key").GetString()!), cancellationToken))
+        await foreach (
+            var key in SearchIssuesAsync(
+                jql,
+                "summary",
+                pageSize: 1000,
+                (_, issue, _) => Task.FromResult(issue.GetProperty("key").GetString()!),
+                cancellationToken
+            )
+        )
         {
             keys.Add(key);
         }
@@ -103,12 +120,14 @@ public partial class JiraApiService
         string fields,
         int pageSize,
         Func<HttpClient, JsonElement, CancellationToken, Task<T>> map,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken
+    )
     {
         var httpClient = CreateAuthenticatedClient();
 
-        var baseSearchUrl = $"{_baseUrl}/rest/api/3/search/jql?jql={Uri.EscapeDataString(jql)}" +
-                            $"&fields={fields}&maxResults={pageSize}";
+        var baseSearchUrl =
+            $"{_baseUrl}/rest/api/3/search/jql?jql={Uri.EscapeDataString(jql)}"
+            + $"&fields={fields}&maxResults={pageSize}";
 
         string? nextPageToken = null;
         do
@@ -130,28 +149,33 @@ public partial class JiraApiService
             }
 
             var isLast = !root.TryGetProperty("isLast", out var isLastElement) || isLastElement.GetBoolean();
-            nextPageToken = !isLast && root.TryGetProperty("nextPageToken", out var tokenElement)
-                ? tokenElement.GetString()
-                : null;
+            nextPageToken =
+                !isLast && root.TryGetProperty("nextPageToken", out var tokenElement) ? tokenElement.GetString() : null;
         } while (nextPageToken is not null);
     }
 
     private async Task<JiraIssueDocument> ToIssueDocumentAsync(
-        HttpClient httpClient, JsonElement issue, CancellationToken cancellationToken)
+        HttpClient httpClient,
+        JsonElement issue,
+        CancellationToken cancellationToken
+    )
     {
         var key = issue.GetProperty("key").GetString()!;
         var fields = issue.GetProperty("fields");
 
-        var labels = fields.TryGetProperty("labels", out var labelsElement) && labelsElement.ValueKind == JsonValueKind.Array
-            ? labelsElement.EnumerateArray().Select(l => l.GetString()).OfType<string>().ToList()
-            : [];
+        var labels =
+            fields.TryGetProperty("labels", out var labelsElement) && labelsElement.ValueKind == JsonValueKind.Array
+                ? labelsElement.EnumerateArray().Select(l => l.GetString()).OfType<string>().ToList()
+                : [];
 
         return new JiraIssueDocument(
             Key: key,
             ProjectKey: _projectKey,
             Url: $"{_baseUrl}/browse/{key}",
             Summary: GetString(fields, "summary") ?? "",
-            Description: fields.TryGetProperty("description", out var description) ? AdfConverter.ToPlainText(description) : null,
+            Description: fields.TryGetProperty("description", out var description)
+                ? AdfConverter.ToPlainText(description)
+                : null,
             IssueType: GetNestedString(fields, "issuetype", "name"),
             Status: GetNestedString(fields, "status", "name"),
             Resolution: GetNestedString(fields, "resolution", "name"),
@@ -162,7 +186,8 @@ public partial class JiraApiService
             Created: ParseJiraDate(GetString(fields, "created")) ?? DateTimeOffset.MinValue,
             Updated: ParseJiraDate(GetString(fields, "updated")) ?? DateTimeOffset.MinValue,
             ResolutionDate: ParseJiraDate(GetString(fields, "resolutiondate")),
-            Comments: await GetCommentsAsync(httpClient, key, fields, cancellationToken));
+            Comments: await GetCommentsAsync(httpClient, key, fields, cancellationToken)
+        );
     }
 
     /// <summary>
@@ -170,7 +195,11 @@ public partial class JiraApiService
     /// comments than that, fetch them all from GET /rest/api/3/issue/{key}/comment instead.
     /// </summary>
     private async Task<IReadOnlyList<JiraComment>> GetCommentsAsync(
-        HttpClient httpClient, string issueKey, JsonElement fields, CancellationToken cancellationToken)
+        HttpClient httpClient,
+        string issueKey,
+        JsonElement fields,
+        CancellationToken cancellationToken
+    )
     {
         if (!fields.TryGetProperty("comment", out var commentField) || commentField.ValueKind != JsonValueKind.Object)
         {
@@ -178,7 +207,9 @@ public partial class JiraApiService
         }
 
         var embedded = ParseComments(commentField);
-        var total = commentField.TryGetProperty("total", out var totalElement) ? totalElement.GetInt32() : embedded.Count;
+        var total = commentField.TryGetProperty("total", out var totalElement)
+            ? totalElement.GetInt32()
+            : embedded.Count;
         if (embedded.Count >= total)
         {
             return embedded;
@@ -188,7 +219,8 @@ public partial class JiraApiService
         var startAt = 0;
         while (true)
         {
-            var url = $"{_baseUrl}/rest/api/3/issue/{issueKey}/comment?startAt={startAt}&maxResults=100&orderBy=created";
+            var url =
+                $"{_baseUrl}/rest/api/3/issue/{issueKey}/comment?startAt={startAt}&maxResults=100&orderBy=created";
             var response = await httpClient.GetAsync(url, cancellationToken);
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
             EnsureSuccessWithBody(response, content);
@@ -216,13 +248,19 @@ public partial class JiraApiService
         var result = new List<JiraComment>();
         foreach (var comment in comments.EnumerateArray())
         {
-            var body = comment.TryGetProperty("body", out var bodyElement) ? AdfConverter.ToPlainText(bodyElement) : null;
-            if (string.IsNullOrWhiteSpace(body)) continue;
+            var body = comment.TryGetProperty("body", out var bodyElement)
+                ? AdfConverter.ToPlainText(bodyElement)
+                : null;
+            if (string.IsNullOrWhiteSpace(body))
+                continue;
 
-            result.Add(new JiraComment(
-                Author: GetNestedString(comment, "author", "displayName"),
-                Created: ParseJiraDate(GetString(comment, "created")) ?? DateTimeOffset.MinValue,
-                Body: body));
+            result.Add(
+                new JiraComment(
+                    Author: GetNestedString(comment, "author", "displayName"),
+                    Created: ParseJiraDate(GetString(comment, "created")) ?? DateTimeOffset.MinValue,
+                    Body: body
+                )
+            );
         }
         return result;
     }
@@ -233,7 +271,8 @@ public partial class JiraApiService
     /// </summary>
     internal static DateTimeOffset? ParseJiraDate(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
 
         if (value.Length > 5 && value[^5] is '+' or '-' && value[^4..].All(char.IsAsciiDigit))
         {

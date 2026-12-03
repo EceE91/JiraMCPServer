@@ -27,19 +27,26 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
     /// <param name="full">Ignore the checkpoint and re-index every issue, e.g. after changing the embedding text.</param>
     /// <param name="log">Optional progress messages.</param>
     public async Task<JiraSyncResult> SyncAsync(
-        bool full = false, int batchSize = DefaultBatchSize, Action<string>? log = null, CancellationToken ct = default)
+        bool full = false,
+        int batchSize = DefaultBatchSize,
+        Action<string>? log = null,
+        CancellationToken ct = default
+    )
     {
         await index.EnsureIndexAsync(ct);
 
         var since = full ? null : await index.GetLastUpdatedAsync(ct);
-        log?.Invoke(since is null
-            ? "Full sync: indexing every issue."
-            : $"Incremental sync: issues updated since {since:yyyy-MM-dd HH:mm} (minus one day of safety margin).");
+        log?.Invoke(
+            since is null
+                ? "Full sync: indexing every issue."
+                : $"Incremental sync: issues updated since {since:yyyy-MM-dd HH:mm} (minus one day of safety margin)."
+        );
 
         var indexed = await UploadChangedIssuesAsync(since, Math.Max(1, batchSize), log, ct);
 
         var deleted = await RemoveDeletedIssuesAsync(ct);
-        if (deleted.Count > 0) log?.Invoke($"  removed {deleted.Count} deleted issue(s): {string.Join(", ", deleted)}");
+        if (deleted.Count > 0)
+            log?.Invoke($"  removed {deleted.Count} deleted issue(s): {string.Join(", ", deleted)}");
 
         return new JiraSyncResult(since, indexed, deleted);
     }
@@ -51,13 +58,19 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
     public async Task<bool> IndexIssueAsync(string issueKey, CancellationToken ct = default)
     {
         var issue = await jira.GetIssueForIndexingAsync(issueKey, ct);
-        if (issue is null) return false;
+        if (issue is null)
+            return false;
 
         await index.UploadAsync([issue], indexedOnCreate: true, ct);
         return true;
     }
 
-    private async Task<int> UploadChangedIssuesAsync(DateTimeOffset? since, int batchSize, Action<string>? log, CancellationToken ct)
+    private async Task<int> UploadChangedIssuesAsync(
+        DateTimeOffset? since,
+        int batchSize,
+        Action<string>? log,
+        CancellationToken ct
+    )
     {
         var total = 0;
         var batch = new List<JiraIssueDocument>(batchSize);
@@ -65,14 +78,16 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         await foreach (var issue in jira.GetIssuesForIndexingAsync(since, ct))
         {
             batch.Add(issue);
-            if (batch.Count == batchSize) total += await FlushAsync();
+            if (batch.Count == batchSize)
+                total += await FlushAsync();
         }
         total += await FlushAsync();
         return total;
 
         async Task<int> FlushAsync()
         {
-            if (batch.Count == 0) return 0;
+            if (batch.Count == 0)
+                return 0;
 
             await index.UploadAsync(batch, ct: ct);
             log?.Invoke($"  uploaded {batch.Count}: {batch[0].Key} .. {batch[^1].Key}");
@@ -93,7 +108,8 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         var indexKeys = await index.GetAllKeysAsync(ct);
 
         // Safety net: an empty answer from Jira (wrong project key, lost permissions) would otherwise wipe the index.
-        if (jiraKeys.Count == 0) return [];
+        if (jiraKeys.Count == 0)
+            return [];
 
         // JQL search lags behind new issues, so a ticket created seconds ago (and already indexed on create) can
         // be missing from jiraKeys. Confirm each candidate with the issue endpoint, which is always up to date,
@@ -101,7 +117,8 @@ public sealed class JiraIndexSync(JiraApiService jira, JiraSearchIndex index)
         var deleted = new List<string>();
         foreach (var key in indexKeys.Where(key => !jiraKeys.Contains(key)).Order())
         {
-            if (!await jira.IssueExistsAsync(key, ct)) deleted.Add(key);
+            if (!await jira.IssueExistsAsync(key, ct))
+                deleted.Add(key);
         }
 
         await index.DeleteAsync(deleted, ct);

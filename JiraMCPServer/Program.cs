@@ -1,7 +1,7 @@
+using JiraMCPServer;
 using JiraMCPServer.Core.Configuration;
 using JiraMCPServer.Core.Jira;
 using JiraMCPServer.Core.Rag;
-using JiraMCPServer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -13,11 +13,9 @@ EnvFile.Load();
 
 // Use the build output folder as content root so appsettings.json is found
 // even when the MCP client starts the server from another working directory.
-var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-{
-    Args = args,
-    ContentRootPath = AppContext.BaseDirectory
-});
+var builder = Host.CreateApplicationBuilder(
+    new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory }
+);
 
 // stdout is reserved for the MCP protocol over stdio, so send all logs to stderr.
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
@@ -26,7 +24,9 @@ builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogL
 var missing = builder.Services.AddJiraApi(builder.Configuration);
 if (missing.Count > 0)
 {
-    Console.Error.WriteLine($"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values.");
+    Console.Error.WriteLine(
+        $"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values."
+    );
     return 1;
 }
 
@@ -40,10 +40,7 @@ if (missing.Count > 0)
 // If you wanted it reachable remotely instead (e.g. other machines/users connecting over HTTP),
 // you'd need the ModelContextProtocol.AspNetCore package and something like WithHttpTransport()
 // in an ASP.NET Core app instead — but as configured now, it's local-only, one client per process instance.
-var mcpServer = builder.Services
-    .AddMcpServer()
-    .WithStdioServerTransport()
-    .WithTools<JiraTools>();
+var mcpServer = builder.Services.AddMcpServer().WithStdioServerTransport().WithTools<JiraTools>();
 
 // The RAG tools (search_similar_issues, ask_jira_knowledge_base) need Microsoft Foundry and Azure AI Search.
 // Without those settings the server still starts, with only the plain Jira tools.

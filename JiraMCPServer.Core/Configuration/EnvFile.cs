@@ -14,7 +14,7 @@ public static class EnvFile
     public static void Load(string fileName = ".env")
     {
         var envFile = FindFileUpwards(AppContext.BaseDirectory, fileName)
-                      ?? FindFileUpwards(Directory.GetCurrentDirectory(), fileName);
+            ?? FindFileUpwards(Directory.GetCurrentDirectory(), fileName);
 
         if (envFile is not null)
         {
@@ -27,7 +27,8 @@ public static class EnvFile
         for (var dir = new DirectoryInfo(startDirectory); dir is not null; dir = dir.Parent)
         {
             var candidate = Path.Combine(dir.FullName, fileName);
-            if (File.Exists(candidate)) return candidate;
+            if (File.Exists(candidate))
+                return candidate;
         }
         return null;
     }

@@ -21,15 +21,18 @@ public sealed record JiraIssueDocument(
     DateTimeOffset Created,
     DateTimeOffset Updated,
     DateTimeOffset? ResolutionDate,
-    IReadOnlyList<JiraComment> Comments)
+    IReadOnlyList<JiraComment> Comments
+)
 {
     /// <summary>
     /// Labels without the ones the seed command adds for its own bookkeeping ("rag-seed", "seed-07", ...).
     /// They say nothing about the problem, so they stay out of the embedding and the index.
     /// </summary>
-    public IEnumerable<string> MeaningfulLabels => Labels.Where(label =>
-        !label.Equals("rag-seed", StringComparison.OrdinalIgnoreCase) &&
-        !label.StartsWith("seed-", StringComparison.OrdinalIgnoreCase));
+    public IEnumerable<string> MeaningfulLabels =>
+        Labels.Where(label =>
+            !label.Equals("rag-seed", StringComparison.OrdinalIgnoreCase)
+            && !label.StartsWith("seed-", StringComparison.OrdinalIgnoreCase)
+        );
 
     /// <summary>
     /// The text we embed and index for this issue: a header with the most useful metadata, the description,
@@ -66,8 +69,12 @@ public sealed record JiraIssueDocument(
             builder.AppendLine().AppendLine("Comments:");
             foreach (var comment in Comments)
             {
-                builder.Append("- ").Append(comment.Author ?? "Unknown")
-                    .Append(" (").Append(comment.Created.ToString("yyyy-MM-dd")).Append("): ")
+                builder
+                    .Append("- ")
+                    .Append(comment.Author ?? "Unknown")
+                    .Append(" (")
+                    .Append(comment.Created.ToString("yyyy-MM-dd"))
+                    .Append("): ")
                     .AppendLine(comment.Body);
             }
         }

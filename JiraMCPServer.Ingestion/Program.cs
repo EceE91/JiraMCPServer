@@ -40,11 +40,13 @@ EnvFile.Load();
 var command = args.FirstOrDefault() ?? "preview";
 
 var builder = Host.CreateApplicationBuilder(args);
+
 // HttpClient logs every request at Information level; keep the console output readable.
 builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
 builder.Logging.AddFilter("Azure", LogLevel.Warning);
 
 var missing = builder.Services.AddJiraApi(builder.Configuration).ToList();
+
 // preview and seed only need Jira, so Foundry and Search settings are only required for the other commands.
 if (command is "check" or "index" or "sync" or "search" or "ask")
 {
@@ -52,7 +54,9 @@ if (command is "check" or "index" or "sync" or "search" or "ask")
 }
 if (missing.Count > 0)
 {
-    Console.Error.WriteLine($"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values.");
+    Console.Error.WriteLine(
+        $"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values."
+    );
     return 1;
 }
 
@@ -68,7 +72,8 @@ switch (command)
         return 0;
 
     case "seed":
-        var seedFile = GetOption(args, "--file") ?? Path.Combine(AppContext.BaseDirectory, "SeedData", "jira-seed.json");
+        var seedFile = GetOption(args, "--file")
+            ?? Path.Combine(AppContext.BaseDirectory, "SeedData", "jira-seed.json");
         return await SeedCommand.RunAsync(jira, seedFile, apply: args.Contains("--yes"));
 
     case "check":
@@ -76,7 +81,8 @@ switch (command)
             jira,
             host.Services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
             host.Services.GetRequiredService<IChatClient>(),
-            host.Services.GetRequiredService<JiraSearchIndex>());
+            host.Services.GetRequiredService<JiraSearchIndex>()
+        );
 
     case "index":
     case "sync":
@@ -85,7 +91,8 @@ switch (command)
             host.Services.GetRequiredService<JiraSearchIndex>(),
             full: command == "index",
             recreate: args.Contains("--recreate"),
-            batchSize: int.TryParse(GetOption(args, "--batch"), out var b) && b > 0 ? b : JiraIndexSync.DefaultBatchSize);
+            batchSize: int.TryParse(GetOption(args, "--batch"), out var b) && b > 0 ? b : JiraIndexSync.DefaultBatchSize
+        );
 
     case "search":
         var query = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
@@ -98,7 +105,8 @@ switch (command)
             host.Services.GetRequiredService<JiraSearchIndex>(),
             query,
             top: int.TryParse(GetOption(args, "--top"), out var top) && top > 0 ? top : 5,
-            filter: GetOption(args, "--filter"));
+            filter: GetOption(args, "--filter")
+        );
 
     case "ask":
         var question = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
@@ -108,10 +116,15 @@ switch (command)
             return 1;
         }
         return await SearchCommands.AskAsync(
-            host.Services.GetRequiredService<JiraKnowledgeBase>(), question, onlyResolved: args.Contains("--resolved"));
+            host.Services.GetRequiredService<JiraKnowledgeBase>(),
+            question,
+            onlyResolved: args.Contains("--resolved")
+        );
 
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, sync, search, ask");
+        Console.Error.WriteLine(
+            $"Unknown command '{command}'. Available: preview, seed, check, index, sync, search, ask"
+        );
         return 1;
 }
 
@@ -122,11 +135,14 @@ static async Task PreviewAsync(JiraApiService jira, int take, DateTimeOffset? si
     {
         count++;
         Console.WriteLine(new string('=', 80));
-        Console.WriteLine($"{issue.Key} | updated {issue.Updated:yyyy-MM-dd HH:mm} | {issue.Comments.Count} comment(s) | {issue.Url}");
+        Console.WriteLine(
+            $"{issue.Key} | updated {issue.Updated:yyyy-MM-dd HH:mm} | {issue.Comments.Count} comment(s) | {issue.Url}"
+        );
         Console.WriteLine(new string('-', 80));
         Console.WriteLine(issue.ToEmbeddingText());
 
-        if (count >= take) break;
+        if (count >= take)
+            break;
     }
 
     Console.WriteLine(new string('=', 80));

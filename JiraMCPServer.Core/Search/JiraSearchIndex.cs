@@ -21,7 +21,8 @@ public sealed record JiraSearchHit(JiraSearchDocument Document, double? Score, d
 public sealed class JiraSearchIndex(
     SearchIndexClient indexClient,
     IEmbeddingGenerator<string, Embedding<float>> embeddings,
-    IOptions<AzureSearchOptions> options)
+    IOptions<AzureSearchOptions> options
+)
 {
     private const string HnswConfigurationName = "jira-hnsw";
 
@@ -60,12 +61,15 @@ public sealed class JiraSearchIndex(
             {
                 Configurations =
                 {
-                    new SemanticConfiguration(JiraSearchDocument.SemanticConfigurationName, new SemanticPrioritizedFields
-                    {
-                        TitleField = new SemanticField(nameof(JiraSearchDocument.Summary)),
-                        ContentFields = { new SemanticField(nameof(JiraSearchDocument.Content)) },
-                        KeywordsFields = { new SemanticField(nameof(JiraSearchDocument.Labels)) },
-                    }),
+                    new SemanticConfiguration(
+                        JiraSearchDocument.SemanticConfigurationName,
+                        new SemanticPrioritizedFields
+                        {
+                            TitleField = new SemanticField(nameof(JiraSearchDocument.Summary)),
+                            ContentFields = { new SemanticField(nameof(JiraSearchDocument.Content)) },
+                            KeywordsFields = { new SemanticField(nameof(JiraSearchDocument.Labels)) },
+                        }
+                    ),
                 },
             },
         };
@@ -124,7 +128,12 @@ public sealed class JiraSearchIndex(
 
         while (true)
         {
-            var searchOptions = new SearchOptions { Size = pageSize, Skip = keys.Count, OrderBy = { nameof(JiraSearchDocument.Key) } };
+            var searchOptions = new SearchOptions
+            {
+                Size = pageSize,
+                Skip = keys.Count,
+                OrderBy = { nameof(JiraSearchDocument.Key) },
+            };
             searchOptions.Select.Add(nameof(JiraSearchDocument.Key));
 
             var response = await _searchClient.SearchAsync<JiraSearchDocument>("*", searchOptions, ct);
@@ -134,14 +143,16 @@ public sealed class JiraSearchIndex(
                 keys.Add(result.Document.Key);
             }
 
-            if (keys.Count - before < pageSize) return keys;
+            if (keys.Count - before < pageSize)
+                return keys;
         }
     }
 
     /// <summary>Removes documents by issue key. Keys that are not in the index are ignored.</summary>
     public async Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
     {
-        if (keys.Count == 0) return;
+        if (keys.Count == 0)
+            return;
         await _searchClient.DeleteDocumentsAsync(nameof(JiraSearchDocument.Key), keys, cancellationToken: ct);
     }
 
@@ -154,16 +165,23 @@ public sealed class JiraSearchIndex(
     /// around 16 issues stay well within the embedding request limits.
     /// </remarks>
     /// <param name="indexedOnCreate">True when called outside a sync run; see <see cref="JiraSearchDocument.IndexedOnCreate"/>.</param>
-    public async Task UploadAsync(IReadOnlyList<JiraIssueDocument> issues, bool indexedOnCreate = false, CancellationToken ct = default)
+    public async Task UploadAsync(
+        IReadOnlyList<JiraIssueDocument> issues,
+        bool indexedOnCreate = false,
+        CancellationToken ct = default
+    )
     {
-        if (issues.Count == 0) return;
+        if (issues.Count == 0)
+            return;
 
         var texts = issues.Select(issue => issue.ToEmbeddingText()).ToList();
 
         // One request for the whole batch; the results come back in the same order as the inputs.
         var vectors = await embeddings.GenerateAsync(texts, cancellationToken: ct);
 
-        var documents = issues.Select((issue, i) => ToSearchDocument(issue, texts[i], vectors[i].Vector.ToArray(), indexedOnCreate));
+        var documents = issues.Select(
+            (issue, i) => ToSearchDocument(issue, texts[i], vectors[i].Vector.ToArray(), indexedOnCreate)
+        );
 
         var response = await _searchClient.MergeOrUploadDocumentsAsync(documents, cancellationToken: ct);
 
@@ -182,7 +200,11 @@ public sealed class JiraSearchIndex(
     /// </summary>
     /// <param name="filter">Optional OData filter, e.g. <c>Status eq 'Done'</c>.</param>
     public async Task<IReadOnlyList<JiraSearchHit>> SearchAsync(
-        string query, int top = 5, string? filter = null, CancellationToken ct = default)
+        string query,
+        int top = 5,
+        string? filter = null,
+        CancellationToken ct = default
+    )
     {
         var vector = await embeddings.GenerateVectorAsync(query, cancellationToken: ct);
 
@@ -209,7 +231,8 @@ public sealed class JiraSearchIndex(
         };
 
         // Return every field except the vector; nobody needs 1,536 numbers per result.
-        foreach (var field in RetrievableFields) searchOptions.Select.Add(field);
+        foreach (var field in RetrievableFields)
+            searchOptions.Select.Add(field);
 
         var response = await _searchClient.SearchAsync<JiraSearchDocument>(query, searchOptions, ct);
 
@@ -222,30 +245,36 @@ public sealed class JiraSearchIndex(
         return hits;
     }
 
-    private static readonly string[] RetrievableFields = typeof(JiraSearchDocument).GetProperties()
+    private static readonly string[] RetrievableFields = typeof(JiraSearchDocument)
+        .GetProperties()
         .Select(p => p.Name)
         .Where(name => name != nameof(JiraSearchDocument.ContentVector))
         .ToArray();
 
     private static JiraSearchDocument ToSearchDocument(
-        JiraIssueDocument issue, string content, float[] vector, bool indexedOnCreate) => new()
-    {
-        IndexedOnCreate = indexedOnCreate,
-        Key = issue.Key,
-        ProjectKey = issue.ProjectKey,
-        Url = issue.Url,
-        Summary = issue.Summary,
-        Content = content,
-        IssueType = issue.IssueType,
-        Status = issue.Status,
-        Resolution = issue.Resolution,
-        Priority = issue.Priority,
-        Labels = issue.MeaningfulLabels.ToArray(),
-        Assignee = issue.Assignee,
-        Created = issue.Created,
-        Updated = issue.Updated,
-        ResolutionDate = issue.ResolutionDate,
-        CommentCount = issue.Comments.Count,
-        ContentVector = vector,
-    };
+        JiraIssueDocument issue,
+        string content,
+        float[] vector,
+        bool indexedOnCreate
+    ) =>
+        new()
+        {
+            IndexedOnCreate = indexedOnCreate,
+            Key = issue.Key,
+            ProjectKey = issue.ProjectKey,
+            Url = issue.Url,
+            Summary = issue.Summary,
+            Content = content,
+            IssueType = issue.IssueType,
+            Status = issue.Status,
+            Resolution = issue.Resolution,
+            Priority = issue.Priority,
+            Labels = issue.MeaningfulLabels.ToArray(),
+            Assignee = issue.Assignee,
+            Created = issue.Created,
+            Updated = issue.Updated,
+            ResolutionDate = issue.ResolutionDate,
+            CommentCount = issue.Comments.Count,
+            ContentVector = vector,
+        };
 }

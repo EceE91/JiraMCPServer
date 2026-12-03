@@ -15,10 +15,14 @@ public static class JiraServiceCollectionExtensions
         var options = section.Get<JiraOptions>() ?? new JiraOptions();
 
         var missing = new List<string>();
-        if (string.IsNullOrWhiteSpace(options.BaseUrl)) missing.Add("Jira__BaseUrl");
-        if (string.IsNullOrWhiteSpace(options.Email)) missing.Add("Jira__Email");
-        if (string.IsNullOrWhiteSpace(options.ApiToken)) missing.Add("Jira__ApiToken");
-        if (string.IsNullOrWhiteSpace(options.DefaultProjectKey)) missing.Add("Jira__DefaultProjectKey");
+        if (string.IsNullOrWhiteSpace(options.BaseUrl))
+            missing.Add("Jira__BaseUrl");
+        if (string.IsNullOrWhiteSpace(options.Email))
+            missing.Add("Jira__Email");
+        if (string.IsNullOrWhiteSpace(options.ApiToken))
+            missing.Add("Jira__ApiToken");
+        if (string.IsNullOrWhiteSpace(options.DefaultProjectKey))
+            missing.Add("Jira__DefaultProjectKey");
 
         services.Configure<JiraOptions>(section);
         services.AddHttpClient();
@@ -27,7 +31,8 @@ public static class JiraServiceCollectionExtensions
             options.BaseUrl,
             options.Email,
             options.ApiToken,
-            options.DefaultProjectKey));
+            options.DefaultProjectKey
+        ));
 
         return missing;
     }

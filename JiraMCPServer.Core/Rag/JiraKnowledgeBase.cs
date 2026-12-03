@@ -3,6 +3,7 @@ using JiraMCPServer.Core.Search;
 using Microsoft.Extensions.AI;
 
 namespace JiraMCPServer.Core.Rag;
+
 // THIS IS THE RAG SERVICE
 
 /// <summary>An answer from the knowledge base, with the issues it was based on.</summary>
@@ -30,8 +31,7 @@ public sealed class JiraKnowledgeBase(JiraSearchIndex index, IChatClient chat)
     /// <summary>Each issue's text in the prompt is cut to this length, so a few long tickets cannot crowd out the rest.</summary>
     private const int MaxCharactersPerIssue = 6_000;
 
-    private const string SystemPrompt =
-        """
+    private const string SystemPrompt = """
         You answer questions about a software team's Jira issues.
         Use only the Jira issues provided in the user message. If they do not contain the answer, say so plainly
         instead of guessing. Cite the issues you use by key in square brackets, e.g. [KAN-8].
@@ -47,8 +47,13 @@ public sealed class JiraKnowledgeBase(JiraSearchIndex index, IChatClient chat)
     /// nothing, so they are kept. For the duplicate check, pass false: an unranked hit must never block a new issue.
     /// </param>
     public async Task<IReadOnlyList<JiraSearchHit>> FindSimilarAsync(
-        string text, int top = 5, double minScore = MinRelevanceScore, string? filter = null,
-        bool keepUnranked = true, CancellationToken ct = default)
+        string text,
+        int top = 5,
+        double minScore = MinRelevanceScore,
+        string? filter = null,
+        bool keepUnranked = true,
+        CancellationToken ct = default
+    )
     {
         var hits = await index.SearchAsync(text, top, filter, ct);
 
@@ -56,7 +61,12 @@ public sealed class JiraKnowledgeBase(JiraSearchIndex index, IChatClient chat)
     }
 
     /// <summary>Answers a question from the indexed Jira issues.</summary>
-    public async Task<JiraAnswer> AskAsync(string question, int top = 5, string? filter = null, CancellationToken ct = default)
+    public async Task<JiraAnswer> AskAsync(
+        string question,
+        int top = 5,
+        string? filter = null,
+        CancellationToken ct = default
+    )
     {
         // 1. Retrieve.
         var sources = await FindSimilarAsync(question, top, MinRelevanceScore, filter, ct: ct);
@@ -86,7 +96,8 @@ public sealed class JiraKnowledgeBase(JiraSearchIndex index, IChatClient chat)
         foreach (var hit in sources)
         {
             var content = hit.Document.Content;
-            if (content.Length > MaxCharactersPerIssue) content = content[..MaxCharactersPerIssue];
+            if (content.Length > MaxCharactersPerIssue)
+                content = content[..MaxCharactersPerIssue];
 
             builder.AppendLine($"<issue key=\"{hit.Document.Key}\">");
             builder.AppendLine(content);
