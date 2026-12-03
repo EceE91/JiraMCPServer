@@ -29,10 +29,10 @@ using Microsoft.Extensions.Logging;
 //     Incremental sync: only uploads issues changed since the newest one already in the index, then removes
 //     deleted issues. Safe to run as often as you like, e.g. from a scheduled task.
 //
-//   search "checkout fails with a 500 error" [--top 5] [--filter "Status eq 'Done'"]
+//   search "checkout fails with a 500 error" [--top 5] [--exclude safari] [--filter "Status eq 'Done'"]
 //     Runs a hybrid (keyword + vector) search with semantic reranking and prints the matches.
 //
-//   ask "how did we fix the 3-D Secure timeout?" [--resolved]
+//   ask "how did we fix the 3-D Secure timeout?" [--resolved] [--exclude safari,firefox]
 //     Answers a question from the indexed issues (RAG), the same way the ask_jira_knowledge_base MCP tool does.
 
 EnvFile.Load();
@@ -98,27 +98,32 @@ switch (command)
         var query = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
         if (string.IsNullOrWhiteSpace(query))
         {
-            Console.Error.WriteLine("Usage: search \"your question\" [--top 5] [--filter \"Status eq 'Done'\"]");
+            Console.Error.WriteLine(
+                "Usage: search \"your question\" [--top 5] [--exclude safari,firefox] [--filter \"Status eq 'Done'\"]"
+            );
             return 1;
         }
         return await SearchCommands.SearchAsync(
             host.Services.GetRequiredService<JiraSearchIndex>(),
             query,
             top: int.TryParse(GetOption(args, "--top"), out var top) && top > 0 ? top : 5,
-            filter: GetOption(args, "--filter")
+            filter: CombineFilters(
+                GetOption(args, "--filter"),
+                JiraKnowledgeBase.BuildFilter(onlyResolved: false, GetExcludeTerms(args))
+            )
         );
 
     case "ask":
         var question = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
         if (string.IsNullOrWhiteSpace(question))
         {
-            Console.Error.WriteLine("Usage: ask \"your question\" [--resolved]");
+            Console.Error.WriteLine("Usage: ask \"your question\" [--resolved] [--exclude safari,firefox]");
             return 1;
         }
         return await SearchCommands.AskAsync(
             host.Services.GetRequiredService<JiraKnowledgeBase>(),
             question,
-            onlyResolved: args.Contains("--resolved")
+            filter: JiraKnowledgeBase.BuildFilter(onlyResolved: args.Contains("--resolved"), GetExcludeTerms(args))
         );
 
     default:
@@ -153,4 +158,15 @@ static string? GetOption(string[] args, string name)
 {
     var index = Array.IndexOf(args, name);
     return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+}
+
+// --exclude safari,firefox: issues that mention any of these words are left out of the results.
+static string[] GetExcludeTerms(string[] args) =>
+    GetOption(args, "--exclude")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    ?? [];
+
+static string? CombineFilters(params string?[] filters)
+{
+    var parts = filters.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => $"({f})").ToList();
+    return parts.Count == 0 ? null : string.Join(" and ", parts);
 }

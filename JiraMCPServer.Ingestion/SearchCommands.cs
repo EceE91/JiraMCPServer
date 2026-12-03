@@ -127,12 +127,9 @@ public static class SearchCommands
     }
 
     /// <summary>Answers a question with the knowledge base and prints the answer and its sources.</summary>
-    public static async Task<int> AskAsync(JiraKnowledgeBase knowledgeBase, string question, bool onlyResolved)
+    public static async Task<int> AskAsync(JiraKnowledgeBase knowledgeBase, string question, string? filter)
     {
-        var answer = await knowledgeBase.AskAsync(
-            question,
-            filter: onlyResolved ? JiraKnowledgeBase.ResolvedFilter : null
-        );
+        var answer = await knowledgeBase.AskAsync(question, filter: filter);
 
         Console.WriteLine(answer.Answer);
         if (answer.Sources.Count > 0)
