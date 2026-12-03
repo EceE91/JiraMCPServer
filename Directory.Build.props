@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    Applies to every project in the solution.
+
+    NuGet audit checks all packages, including transitive ones, against the GitHub Advisory Database on every
+    restore and reports known vulnerabilities as NU1901 (low) to NU1904 (critical).
+    High and critical vulnerabilities fail the build, so they cannot slip in unnoticed.
+    For a full report, see "Code style and security checks" in the README.
+  -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+</Project>

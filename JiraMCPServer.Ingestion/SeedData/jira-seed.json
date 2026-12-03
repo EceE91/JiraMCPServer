@@ -1,0 +1,290 @@
+[
+  {
+    "id": "seed-01",
+    "type": "Bug",
+    "summary": "Checkout times out when card requires 3-D Secure verification",
+    "description": "Customers paying with a Visa card that requires 3-D Secure see a spinner for 30 seconds and then a generic 'Something went wrong' error. The order is not created, but in some cases the payment is authorised at the provider.\n\nSteps to reproduce:\n- Add any product to the cart\n- Pay with a Visa test card that always requires 3-D Secure\n- Complete the bank challenge after 20+ seconds",
+    "status": "Done",
+    "labels": ["checkout", "payments"],
+    "comments": [
+      "Reproduced on staging. The payment API call uses our default HttpClient timeout of 30 seconds, but the provider keeps the request open until the customer finishes the 3-D Secure challenge.",
+      "Root cause: we waited synchronously for the challenge result. Fix: switched to the provider's asynchronous flow. We now return the redirect URL immediately and confirm the payment through the webhook. Also added an idempotency key so retried webhooks cannot create duplicate orders.",
+      "Deployed in release 2.14. No checkout timeouts in the last 7 days of logs."
+    ]
+  },
+  {
+    "id": "seed-02",
+    "type": "Bug",
+    "summary": "Payment page hangs after bank verification step on mobile",
+    "description": "Several customers report that after approving the payment in their banking app, the EcesChocolateShop payment page keeps loading and never shows the order confirmation. Seen mostly on Android with Mastercard.",
+    "status": "To Do",
+    "labels": ["checkout", "payments", "mobile"],
+    "comments": [
+      "Support received 6 tickets about this over the weekend. Customers were charged but did not get a confirmation email."
+    ]
+  },
+  {
+    "id": "seed-03",
+    "type": "Bug",
+    "summary": "Users are logged out after 5 minutes even with 'Remember me' checked",
+    "description": "Since the identity provider migration, users are signed out roughly 5 minutes after logging in, regardless of the 'Remember me' option. The refresh token request returns 401.",
+    "status": "Done",
+    "labels": ["authentication"],
+    "comments": [
+      "The access token lifetime is 5 minutes, so the refresh flow is failing every time.",
+      "Root cause: clock skew. Our API servers were about 3 minutes ahead, so freshly issued refresh tokens were rejected as 'not yet valid' (nbf claim). Fix: enabled NTP sync on the VM scale set and set ClockSkew to 2 minutes in the JWT bearer options.",
+      "Verified in production, sessions now last until the refresh token expires (14 days with Remember me)."
+    ]
+  },
+  {
+    "id": "seed-04",
+    "type": "Bug",
+    "summary": "Password reset emails never arrive for Outlook and Hotmail addresses",
+    "description": "Customers with outlook.com or hotmail.com addresses do not receive password reset emails. Gmail addresses work fine. Nothing is in their spam folder either.",
+    "status": "Done",
+    "labels": ["email", "authentication"],
+    "comments": [
+      "Microsoft is rejecting the messages. The bounce says our domain fails DMARC.",
+      "Root cause: the new email provider was sending from our domain but it was not included in the SPF record, and DKIM was not configured. Fix: added the provider to SPF, published the DKIM keys and set DMARC to p=quarantine.",
+      "Test emails now arrive in Outlook inboxes within seconds."
+    ]
+  },
+  {
+    "id": "seed-05",
+    "type": "Bug",
+    "summary": "Product search returns no results for words with accents like 'café'",
+    "description": "Searching for 'café' or 'crème' returns nothing, while 'cafe' finds the expected products. Customers in France and Belgium complained.",
+    "status": "Done",
+    "labels": ["search"],
+    "comments": [
+      "Fix: changed the search index analyzer to one with ASCII folding, so 'café' and 'cafe' are indexed and queried the same way. Rebuilt the index overnight.",
+      "Confirmed: both spellings now return the same results."
+    ]
+  },
+  {
+    "id": "seed-06",
+    "type": "Bug",
+    "summary": "Order CSV export shows dates one or two hours off",
+    "description": "The admin export of orders shows order dates that are one hour (winter) or two hours (summer) earlier than the time shown on the order detail page.",
+    "status": "Done",
+    "labels": ["admin", "reporting"],
+    "comments": [
+      "Dates are stored in UTC, which is correct. The detail page converts to Europe/Amsterdam, but the CSV export writes the raw UTC value.",
+      "Fix: the export now converts to the shop's configured time zone and adds the offset to the column header, e.g. 'Order date (UTC+01:00)'."
+    ]
+  },
+  {
+    "id": "seed-07",
+    "type": "Bug",
+    "summary": "Order confirmation email shows the wrong order time",
+    "description": "The time in the order confirmation email is earlier than when the customer actually placed the order. Reported by a customer who ordered at 21:15 and saw 20:15 in the email.",
+    "status": "To Do",
+    "labels": ["email"],
+    "comments": []
+  },
+  {
+    "id": "seed-08",
+    "type": "Bug",
+    "summary": "iOS app crashes when opening the camera to scan a gift card",
+    "description": "On iOS 18, tapping 'Scan gift card' crashes the app immediately. Android is not affected.",
+    "status": "In Progress",
+    "labels": ["mobile", "ios"],
+    "comments": [
+      "Crash log shows a missing NSCameraUsageDescription entry after the Info.plist was regenerated by the build pipeline.",
+      "Fix is in review. Also adding a build check so a missing usage description fails the build."
+    ]
+  },
+  {
+    "id": "seed-09",
+    "type": "Bug",
+    "summary": "Admin dashboard takes 20 seconds to load",
+    "description": "The admin dashboard became very slow after we added the 'Top customers' widget. Page load is around 20 seconds for shops with many orders.",
+    "status": "Done",
+    "labels": ["admin", "performance"],
+    "comments": [
+      "Profiler shows more than 2,000 database queries per page load. Classic N+1: the widget loads each customer's orders in a loop.",
+      "Fix: replaced the loop with a single grouped query and added an index on Orders(CustomerId, CreatedAt). Dashboard now loads in under 1 second."
+    ]
+  },
+  {
+    "id": "seed-10",
+    "type": "Bug",
+    "summary": "Customers receive the order confirmation email twice",
+    "description": "Some customers get two identical order confirmation emails a few seconds apart.",
+    "status": "Done",
+    "labels": ["email", "messaging"],
+    "comments": [
+      "The OrderPlaced message is delivered at least once, and our email handler is not idempotent. When the handler is slow, the message is redelivered and processed again.",
+      "Fix: the handler now stores the message id in a processed-messages table and skips messages it has already handled."
+    ]
+  },
+  {
+    "id": "seed-11",
+    "type": "Bug",
+    "summary": "Background worker runs out of sockets after a few hours",
+    "description": "The inventory sync worker starts failing with 'An attempt was made to access a socket in a way forbidden by its access permissions' after running for a few hours. A restart fixes it temporarily.",
+    "status": "Done",
+    "labels": ["backend", "performance"],
+    "comments": [
+      "The worker creates a new HttpClient for every request and disposes it. Sockets stay in TIME_WAIT and we run out of ports.",
+      "Fix: switched to IHttpClientFactory with a typed client. The worker has been running for 5 days without errors."
+    ]
+  },
+  {
+    "id": "seed-12",
+    "type": "Bug",
+    "summary": "Shipping label creation fails with 429 Too Many Requests",
+    "description": "During the evening peak, creating shipping labels fails for some orders with HTTP 429 from the carrier API. Warehouse staff have to retry manually.",
+    "status": "Done",
+    "labels": ["shipping", "integrations"],
+    "comments": [
+      "The carrier allows 10 requests per second per account. We send labels in parallel without any limit.",
+      "Fix: added a rate limiter (8 requests/second) and a retry policy with exponential backoff that respects the Retry-After header, using Microsoft.Extensions.Http.Resilience."
+    ]
+  },
+  {
+    "id": "seed-13",
+    "type": "Bug",
+    "summary": "Invoice PDF is missing the VAT number for EU business customers",
+    "description": "Business customers in the EU need our VAT number and their own VAT number on the invoice for reverse charge. Both are missing from the PDF.",
+    "status": "Done",
+    "labels": ["invoicing", "compliance"],
+    "comments": [
+      "The new invoice template dropped the VAT block by mistake.",
+      "Fix: restored the VAT block and added the 'VAT reverse charged' note when the customer has a valid EU VAT number. Regenerated invoices for the affected 37 orders."
+    ]
+  },
+  {
+    "id": "seed-14",
+    "type": "Bug",
+    "summary": "Cart total is sometimes off by one cent",
+    "description": "For some combinations of discounted products, the cart total is one cent higher than the sum of the line totals.",
+    "status": "Done",
+    "labels": ["checkout"],
+    "comments": [
+      "Prices are calculated with double, and rounding happens at the end. 0.1 + 0.2 strikes again.",
+      "Fix: all money calculations now use decimal, and each line total is rounded with MidpointRounding.AwayFromZero before summing."
+    ]
+  },
+  {
+    "id": "seed-15",
+    "type": "Bug",
+    "summary": "Profile picture upload fails for images larger than 2 MB",
+    "description": "Uploading a profile picture larger than about 2 MB shows 'Upload failed'. Most phone photos are larger than that.",
+    "status": "Done",
+    "labels": ["frontend", "backend"],
+    "comments": [
+      "The request is rejected by the reverse proxy with 413 Payload Too Large before it reaches the API.",
+      "Fix: raised the proxy and Kestrel request limits to 10 MB for the upload endpoint, and the frontend now resizes images to at most 1024 px before uploading."
+    ]
+  },
+  {
+    "id": "seed-16",
+    "type": "Bug",
+    "summary": "All users are logged out after every deployment",
+    "description": "Every time we deploy, all signed-in customers are logged out and their carts are emptied.",
+    "status": "Done",
+    "labels": ["authentication", "devops"],
+    "comments": [
+      "ASP.NET Core Data Protection keys are stored in the container file system, so each new container generates new keys and old cookies can no longer be decrypted.",
+      "Fix: persisted the Data Protection keys to Azure Blob Storage and protected them with Key Vault. Deployments no longer sign users out."
+    ]
+  },
+  {
+    "id": "seed-17",
+    "type": "Bug",
+    "summary": "Login loop on Safari: users are redirected back to the login page",
+    "description": "On Safari (macOS and iOS), users enter their credentials and are immediately sent back to the login page. Chrome and Firefox work.",
+    "status": "Done",
+    "labels": ["authentication", "frontend"],
+    "comments": [
+      "The auth cookie is set with SameSite=None but without the Secure flag on one environment, and Safari drops it.",
+      "Fix: always set Secure on the auth cookie and use SameSite=Lax, since the login flow no longer needs cross-site cookies."
+    ]
+  },
+  {
+    "id": "seed-18",
+    "type": "Bug",
+    "summary": "Mobile app users randomly signed out",
+    "description": "Users of the Android and iOS apps report being signed out at random times during the day and having to log in again.",
+    "status": "To Do",
+    "labels": ["authentication", "mobile"],
+    "comments": [
+      "Happens a few times a day according to app reviews. Not sure yet if it is related to token refresh."
+    ]
+  },
+  {
+    "id": "seed-19",
+    "type": "Bug",
+    "summary": "Product search is slow for shops with large catalogs",
+    "description": "Search takes 3-5 seconds for shops with more than 50,000 products. Small shops are fine.",
+    "status": "To Do",
+    "labels": ["search", "performance"],
+    "comments": []
+  },
+  {
+    "id": "seed-20",
+    "type": "Story",
+    "summary": "As a customer, I want to pay with Apple Pay",
+    "description": "Customers on iPhone and Safari should be able to pay with Apple Pay in one tap.\n\nAcceptance criteria:\n- Apple Pay button is shown only on supported devices\n- Payment works with the existing payment provider\n- Order confirmation is identical to card payments",
+    "status": "In Progress",
+    "labels": ["checkout", "payments"],
+    "comments": [
+      "Domain verification file is deployed. Waiting for the merchant certificate from the payment provider."
+    ]
+  },
+  {
+    "id": "seed-21",
+    "type": "Story",
+    "summary": "As a customer, I want to save multiple delivery addresses",
+    "description": "Customers who send gifts want to store several addresses and choose one at checkout.",
+    "status": "Done",
+    "labels": ["checkout", "account"],
+    "comments": [
+      "Implemented an address book with up to 10 addresses and a default address. Released in 2.12."
+    ]
+  },
+  {
+    "id": "seed-22",
+    "type": "Story",
+    "summary": "As a customer, I want a dark mode",
+    "description": "Support a dark theme that follows the operating system setting, with a manual toggle in the account menu.",
+    "status": "To Do",
+    "labels": ["frontend"],
+    "comments": []
+  },
+  {
+    "id": "seed-23",
+    "type": "Task",
+    "summary": "Upgrade all backend services to .NET 10",
+    "description": "Upgrade the API, workers and admin site from .NET 8 to .NET 10 before .NET 8 support ends.",
+    "status": "Done",
+    "labels": ["backend", "maintenance"],
+    "comments": [
+      "Main breaking change for us was the stricter System.Text.Json defaults in one integration. Fixed by adding explicit converters.",
+      "All services are on .NET 10 in production. Startup time improved by about 15%."
+    ]
+  },
+  {
+    "id": "seed-24",
+    "type": "Task",
+    "summary": "Move application secrets from appsettings to Azure Key Vault",
+    "description": "Connection strings and API keys are currently in appsettings.Production.json in the deployment pipeline. Move them to Key Vault and use managed identity.",
+    "status": "Done",
+    "labels": ["security", "devops"],
+    "comments": [
+      "All services now read secrets through the Key Vault configuration provider with a managed identity. Rotated every key that used to be in the pipeline."
+    ]
+  },
+  {
+    "id": "seed-25",
+    "type": "Task",
+    "summary": "Add health checks and alerts for the payment provider",
+    "description": "We only noticed the last payment provider outage through customer complaints. Add health checks and an alert when the payment success rate drops.",
+    "status": "In Progress",
+    "labels": ["payments", "monitoring"],
+    "comments": [
+      "Health check endpoint is done. Working on an Application Insights alert when the success rate is below 90% for 5 minutes."
+    ]
+  }
+]

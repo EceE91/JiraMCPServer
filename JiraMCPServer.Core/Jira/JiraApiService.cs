@@ -1,19 +1,20 @@
+using System.Linq;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using System.Linq;
 
-namespace JiraMCPServer;
+namespace JiraMCPServer.Core.Jira;
 
 /// <summary>A trimmed-down view of a Jira issue, returned by GetAllWorkItemsAsync.</summary>
 public record WorkItemSummary(string Key, string? Summary, string? Status, string? Type, string? Assignee);
 
-public class JiraApiService(
+public partial class JiraApiService(
     IHttpClientFactory httpClientFactory,
     string baseUrl,
     string email,
     string apiToken,
-    string projectKey)
+    string projectKey
+)
 {
     private readonly string _baseUrl = baseUrl.TrimEnd('/');
     private readonly string _email = email;
@@ -66,8 +67,8 @@ public class JiraApiService(
         var httpClient = CreateAuthenticatedClient();
 
         var jql = Uri.EscapeDataString($"project = {_projectKey} ORDER BY key ASC");
-        var baseSearchUrl = $"{_baseUrl}/rest/api/3/search/jql?jql={jql}" +
-                            "&fields=summary,status,issuetype,assignee&maxResults=100";
+        var baseSearchUrl =
+            $"{_baseUrl}/rest/api/3/search/jql?jql={jql}" + "&fields=summary,status,issuetype,assignee&maxResults=100";
 
         var workItems = new List<WorkItemSummary>();
         string? nextPageToken = null;
@@ -88,18 +89,20 @@ public class JiraApiService(
             foreach (var issue in root.GetProperty("issues").EnumerateArray())
             {
                 var fields = issue.GetProperty("fields");
-                workItems.Add(new WorkItemSummary(
-                    Key: issue.GetProperty("key").GetString()!,
-                    Summary: GetString(fields, "summary"),
-                    Status: GetNestedString(fields, "status", "name"),
-                    Type: GetNestedString(fields, "issuetype", "name"),
-                    Assignee: GetNestedString(fields, "assignee", "displayName")));
+                workItems.Add(
+                    new WorkItemSummary(
+                        Key: issue.GetProperty("key").GetString()!,
+                        Summary: GetString(fields, "summary"),
+                        Status: GetNestedString(fields, "status", "name"),
+                        Type: GetNestedString(fields, "issuetype", "name"),
+                        Assignee: GetNestedString(fields, "assignee", "displayName")
+                    )
+                );
             }
 
             var isLast = !root.TryGetProperty("isLast", out var isLastElement) || isLastElement.GetBoolean();
-            nextPageToken = !isLast && root.TryGetProperty("nextPageToken", out var tokenElement)
-                ? tokenElement.GetString()
-                : null;
+            nextPageToken =
+                !isLast && root.TryGetProperty("nextPageToken", out var tokenElement) ? tokenElement.GetString() : null;
         } while (nextPageToken is not null);
 
         return workItems;
@@ -136,7 +139,12 @@ public class JiraApiService(
     /// separate transition call). Fetch valid ids via GetProjectStatusesAsync. When null, the
     /// issue is transitioned to whichever available status is named "Backlog", if any.
     /// </param>
-    public async Task<string> CreateWorkItemAsync(string summary, string? description, string issueTypeId, string? statusId = null)
+    public async Task<string> CreateWorkItemAsync(
+        string summary,
+        string? description,
+        string issueTypeId,
+        string? statusId = null
+    )
     {
         var httpClient = CreateAuthenticatedClient();
 
@@ -146,7 +154,7 @@ public class JiraApiService(
         {
             ["project"] = new { key = _projectKey },
             ["summary"] = summary,
-            ["issuetype"] = new { id = issueTypeId }
+            ["issuetype"] = new { id = issueTypeId },
         };
 
         // ADF rejects a text node with an empty/whitespace string, so omit description entirely
@@ -159,15 +167,8 @@ public class JiraApiService(
                 version = 1,
                 content = new object[]
                 {
-                    new
-                    {
-                        type = "paragraph",
-                        content = new object[]
-                        {
-                            new { type = "text", text = description }
-                        }
-                    }
-                }
+                    new { type = "paragraph", content = new object[] { new { type = "text", text = description } } },
+                },
             };
         }
 
@@ -188,7 +189,8 @@ public class JiraApiService(
             return responseContent;
         }
 
-        var createdFields = createdIssue.RootElement.EnumerateObject()
+        var createdFields = createdIssue
+            .RootElement.EnumerateObject()
             .ToDictionary(p => p.Name, p => (object?)p.Value.Clone());
         createdFields["statusTransitionWarning"] = statusTransitionWarning;
         return JsonSerializer.Serialize(createdFields);
@@ -208,8 +210,8 @@ public class JiraApiService(
         var transitionsContent = await transitionsResponse.Content.ReadAsStringAsync();
         if (!transitionsResponse.IsSuccessStatusCode)
         {
-            return $"Issue {issueKey} was created, but fetching available status transitions failed with " +
-                   $"{(int)transitionsResponse.StatusCode} {transitionsResponse.StatusCode}: {transitionsContent}";
+            return $"Issue {issueKey} was created, but fetching available status transitions failed with "
+                + $"{(int)transitionsResponse.StatusCode} {transitionsResponse.StatusCode}: {transitionsContent}";
         }
 
         using var transitionsDoc = JsonDocument.Parse(transitionsContent);
@@ -240,11 +242,12 @@ public class JiraApiService(
         var transitionContent = new StringContent(transitionBody, Encoding.UTF8, "application/json");
 
         var transitionResponse = await httpClient.PostAsync(transitionsUrl, transitionContent);
-        if (transitionResponse.IsSuccessStatusCode) return null;
+        if (transitionResponse.IsSuccessStatusCode)
+            return null;
 
         var transitionErrorBody = await transitionResponse.Content.ReadAsStringAsync();
-        return $"Issue {issueKey} was created, but transitioning it failed with " +
-               $"{(int)transitionResponse.StatusCode} {transitionResponse.StatusCode}: {transitionErrorBody}";
+        return $"Issue {issueKey} was created, but transitioning it failed with "
+            + $"{(int)transitionResponse.StatusCode} {transitionResponse.StatusCode}: {transitionErrorBody}";
     }
 
     private HttpClient CreateAuthenticatedClient()
@@ -264,9 +267,11 @@ public class JiraApiService(
     /// </summary>
     private static void EnsureSuccessWithBody(HttpResponseMessage response, string body)
     {
-        if (response.IsSuccessStatusCode) return;
+        if (response.IsSuccessStatusCode)
+            return;
 
         throw new HttpRequestException(
-            $"Jira request failed with {(int)response.StatusCode} {response.StatusCode}: {body}");
+            $"Jira request failed with {(int)response.StatusCode} {response.StatusCode}: {body}"
+        );
     }
 }

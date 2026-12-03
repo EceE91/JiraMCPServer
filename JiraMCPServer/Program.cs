@@ -1,53 +1,34 @@
 using JiraMCPServer;
+using JiraMCPServer.Core.Configuration;
+using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Rag;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-// Load .env into environment variables before the host reads them. Search upwards from the
-// executable's folder (bin/... -> solution root) so it is found regardless of the working directory.
+// Load .env into environment variables before the host reads them (shared with the ingestion app).
 // Variables already set in the environment (e.g. by the MCP client) take precedence.
-var envFile = FindFileUpwards(AppContext.BaseDirectory, ".env") ?? FindFileUpwards(Directory.GetCurrentDirectory(), ".env");
-if (envFile is not null)
-{
-    DotNetEnv.Env.NoClobber().Load(envFile);
-}
+EnvFile.Load();
 
 // Use the build output folder as content root so appsettings.json is found
 // even when the MCP client starts the server from another working directory.
-var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-{
-    Args = args,
-    ContentRootPath = AppContext.BaseDirectory
-});
+var builder = Host.CreateApplicationBuilder(
+    new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory }
+);
 
 // stdout is reserved for the MCP protocol over stdio, so send all logs to stderr.
 builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
 
-var jiraSection = builder.Configuration.GetSection(JiraOptions.SectionName);
-var jiraOptions = jiraSection.Get<JiraOptions>() ?? new JiraOptions();
-
-var missing = new List<string>();
-if (string.IsNullOrWhiteSpace(jiraOptions.BaseUrl)) missing.Add("Jira__BaseUrl");
-if (string.IsNullOrWhiteSpace(jiraOptions.Email)) missing.Add("Jira__Email");
-if (string.IsNullOrWhiteSpace(jiraOptions.ApiToken)) missing.Add("Jira__ApiToken");
-if (string.IsNullOrWhiteSpace(jiraOptions.DefaultProjectKey)) missing.Add("Jira__DefaultProjectKey");
+// Registers JiraApiService (shared with the ingestion app) and reports any missing settings.
+var missing = builder.Services.AddJiraApi(builder.Configuration);
 if (missing.Count > 0)
 {
-    Console.Error.WriteLine($"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values.");
+    Console.Error.WriteLine(
+        $"Missing configuration: {string.Join(", ", missing)}. Copy .env.example to .env and fill in the values."
+    );
     return 1;
 }
-
-builder.Services.Configure<JiraOptions>(jiraSection);
-
-builder.Services.AddHttpClient();
-builder.Services.AddSingleton(sp => new JiraApiService(
-    sp.GetRequiredService<IHttpClientFactory>(),
-    jiraOptions.BaseUrl,
-    jiraOptions.Email,
-    jiraOptions.ApiToken,
-    jiraOptions.DefaultProjectKey)
-);
 
 // Picks up JiraTools' [McpServerTool] methods and serves them over stdio, the channel
 // MCP clients use to talk to this process.
@@ -59,21 +40,20 @@ builder.Services.AddSingleton(sp => new JiraApiService(
 // If you wanted it reachable remotely instead (e.g. other machines/users connecting over HTTP),
 // you'd need the ModelContextProtocol.AspNetCore package and something like WithHttpTransport()
 // in an ASP.NET Core app instead — but as configured now, it's local-only, one client per process instance.
-builder.Services
-    .AddMcpServer()
-    .WithStdioServerTransport()
-    .WithToolsFromAssembly();
+var mcpServer = builder.Services.AddMcpServer().WithStdioServerTransport().WithTools<JiraTools>();
+
+// The RAG tools (search_similar_issues, ask_jira_knowledge_base) need Microsoft Foundry and Azure AI Search.
+// Without those settings the server still starts, with only the plain Jira tools.
+var ragMissing = builder.Services.AddJiraKnowledgeBase(builder.Configuration);
+if (ragMissing.Count == 0)
+{
+    mcpServer.WithTools<JiraKnowledgeTools>();
+}
+else
+{
+    Console.Error.WriteLine($"Knowledge base tools disabled, missing configuration: {string.Join(", ", ragMissing)}.");
+}
 
 var app = builder.Build();
 await app.RunAsync();
 return 0;
-
-static string? FindFileUpwards(string startDirectory, string fileName)
-{
-    for (var dir = new DirectoryInfo(startDirectory); dir is not null; dir = dir.Parent)
-    {
-        var candidate = Path.Combine(dir.FullName, fileName);
-        if (File.Exists(candidate)) return candidate;
-    }
-    return null;
-}
