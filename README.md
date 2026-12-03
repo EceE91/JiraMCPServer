@@ -20,8 +20,8 @@ This server runs **on your own machine**. It is not a hosted service and has no 
 | `get_all_work_item_statuses` | Lists the statuses available in the project (e.g. To Do, In Progress, Done) with their IDs. |
 | `get_all_work_item_types` | Lists the issue types available in the project (e.g. Task, Bug, Story) with their IDs. |
 | `create_work_item` | Creates a work item with a title, description and issue type, then optionally moves it to a given status (defaults to Backlog when available). With the knowledge base enabled, it first checks for duplicates (see below). |
-| `search_similar_issues` | *Knowledge base.* Finds issues that mean the same thing as the given text, even with different wording. Returns status, resolution, link and a relevance score (0–4). |
-| `ask_jira_knowledge_base` | *Knowledge base.* Answers a question from the indexed issues (descriptions, comments, resolutions) and lists the issues it used as sources. |
+| `search_similar_issues` | *Knowledge base.* Finds issues that mean the same thing as the given text, even with different wording. Returns status, resolution, link and a relevance score (0–4). Optional `onlyResolved` and `excludeTerms`. |
+| `ask_jira_knowledge_base` | *Knowledge base.* Answers a question from the indexed issues (descriptions, comments, resolutions) and lists the issues it used as sources. Optional `onlyResolved` and `excludeTerms`. |
 
 All tools work against the single project set in `Jira__DefaultProjectKey`. The two knowledge base tools only appear when the `Foundry__*` and `Search__*` settings are filled in; without them the server starts with the first four tools.
 
@@ -136,6 +136,8 @@ Answering (MCP tools)
 4. **Retrieval**: a question runs as a hybrid search (keyword and vector in one request), and the semantic ranker reorders the results and scores them from 0 to 4. Results below 1.5 are dropped, because search always returns *something*, even when nothing is relevant.
 5. **Generation**: the chat deployment (`gpt-5-mini`) answers using only the retrieved issues and cites them. If no issue is relevant, the model is not called at all.
 
+**Excluding topics**: search cannot understand "but not X" inside a question. To a vector search, a question that mentions Safari makes Safari tickets *more* similar, not less. So exclusions are passed separately, as `excludeTerms` (MCP tools) or `--exclude` (ingestion app), and become a filter that removes every issue mentioning those words before ranking. The tool descriptions tell the AI client to move "but not about Safari" from the question into `excludeTerms`. When you call the tools by hand, for example in MCP Inspector, fill in `excludeTerms` yourself.
+
 The **duplicate check** in `create_work_item` uses the same search with a stricter score (2.0). If a similar issue exists, nothing is created; the tool returns the possible duplicates and the assistant can ask you before retrying with `skipDuplicateCheck=true`.
 
 ### Azure setup
@@ -162,8 +164,8 @@ dotnet JiraMCPServer.Ingestion/bin/Debug/net10.0/JiraMCPServer.Ingestion.dll <co
 | `seed [--yes]` | Creates 25 realistic demo tickets for a fictional web shop (EcesChocolateShop), with comments and statuses, including a few near-duplicates. Without `--yes` it is a dry run; existing seed tickets are skipped. Use it on a test project. |
 | `index [--recreate] [--batch 16]` | Full sync: creates the index if needed, embeds and uploads every issue, and removes issues deleted in Jira. Use `--recreate` after changing the index schema. |
 | `sync [--batch 16]` | Incremental sync: only uploads issues changed since the newest one in the index, then removes deleted issues. Cheap to run often. |
-| `search "query" [--top 5] [--filter "Status eq 'Done'"]` | Runs a hybrid search and prints the matches with their scores. |
-| `ask "question" [--resolved]` | Answers a question from the index, like the `ask_jira_knowledge_base` tool. |
+| `search "query" [--top 5] [--exclude safari,firefox] [--filter "Status eq 'Done'"]` | Runs a hybrid search and prints the matches with their scores. `--exclude` leaves out issues that mention any of the words. |
+| `ask "question" [--resolved] [--exclude safari,firefox]` | Answers a question from the index, like the `ask_jira_knowledge_base` tool. |
 
 A typical first run:
 
