@@ -1,5 +1,6 @@
 using Azure;
 using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Rag;
 using JiraMCPServer.Core.Search;
 using Microsoft.Extensions.AI;
 
@@ -117,6 +118,25 @@ public static class SearchCommands
             Console.WriteLine($"   {doc.IssueType} | {doc.Status}{(doc.Resolution is null ? "" : $" ({doc.Resolution})")}" +
                               $" | reranker {hit.RerankerScore:0.00} | score {hit.Score:0.000}");
             Console.WriteLine($"   {doc.Url}");
+        }
+
+        return 0;
+    }
+
+    /// <summary>Answers a question with the knowledge base and prints the answer and its sources.</summary>
+    public static async Task<int> AskAsync(JiraKnowledgeBase knowledgeBase, string question, bool onlyResolved)
+    {
+        var answer = await knowledgeBase.AskAsync(question, filter: onlyResolved ? JiraKnowledgeBase.ResolvedFilter : null);
+
+        Console.WriteLine(answer.Answer);
+        if (answer.Sources.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Sources:");
+            foreach (var hit in answer.Sources)
+            {
+                Console.WriteLine($"  [{hit.Document.Key}] {hit.Document.Summary} (relevance {hit.RerankerScore:0.00}) {hit.Document.Url}");
+            }
         }
 
         return 0;

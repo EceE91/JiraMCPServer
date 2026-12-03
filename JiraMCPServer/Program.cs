@@ -1,5 +1,6 @@
 using JiraMCPServer.Core.Configuration;
 using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Rag;
 using JiraMCPServer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,10 +40,22 @@ if (missing.Count > 0)
 // If you wanted it reachable remotely instead (e.g. other machines/users connecting over HTTP),
 // you'd need the ModelContextProtocol.AspNetCore package and something like WithHttpTransport()
 // in an ASP.NET Core app instead — but as configured now, it's local-only, one client per process instance.
-builder.Services
+var mcpServer = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithToolsFromAssembly();
+    .WithTools<JiraTools>();
+
+// The RAG tools (search_similar_issues, ask_jira_knowledge_base) need Microsoft Foundry and Azure AI Search.
+// Without those settings the server still starts, with only the plain Jira tools.
+var ragMissing = builder.Services.AddJiraKnowledgeBase(builder.Configuration);
+if (ragMissing.Count == 0)
+{
+    mcpServer.WithTools<JiraKnowledgeTools>();
+}
+else
+{
+    Console.Error.WriteLine($"Knowledge base tools disabled, missing configuration: {string.Join(", ", ragMissing)}.");
+}
 
 var app = builder.Build();
 await app.RunAsync();

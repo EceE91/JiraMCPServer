@@ -1,6 +1,6 @@
-﻿using JiraMCPServer.Core.AI;
-using JiraMCPServer.Core.Configuration;
+﻿using JiraMCPServer.Core.Configuration;
 using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Rag;
 using JiraMCPServer.Core.Search;
 using JiraMCPServer.Ingestion;
 using Microsoft.Extensions.AI;
@@ -27,6 +27,9 @@ using Microsoft.Extensions.Logging;
 //
 //   search "checkout fails with a 500 error" [--top 5] [--filter "Status eq 'Done'"]
 //     Runs a hybrid (keyword + vector) search with semantic reranking and prints the matches.
+//
+//   ask "how did we fix the 3-D Secure timeout?" [--resolved]
+//     Answers a question from the indexed issues (RAG), the same way the ask_jira_knowledge_base MCP tool does.
 
 EnvFile.Load();
 
@@ -39,10 +42,9 @@ builder.Logging.AddFilter("Azure", LogLevel.Warning);
 
 var missing = builder.Services.AddJiraApi(builder.Configuration).ToList();
 // preview and seed only need Jira, so Foundry and Search settings are only required for the other commands.
-if (command is "check" or "index" or "search")
+if (command is "check" or "index" or "search" or "ask")
 {
-    missing.AddRange(builder.Services.AddFoundry(builder.Configuration));
-    missing.AddRange(builder.Services.AddAzureSearch(builder.Configuration));
+    missing.AddRange(builder.Services.AddJiraKnowledgeBase(builder.Configuration));
 }
 if (missing.Count > 0)
 {
@@ -93,8 +95,18 @@ switch (command)
             top: int.TryParse(GetOption(args, "--top"), out var top) && top > 0 ? top : 5,
             filter: GetOption(args, "--filter"));
 
+    case "ask":
+        var question = args.Skip(1).FirstOrDefault(a => !a.StartsWith("--"));
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            Console.Error.WriteLine("Usage: ask \"your question\" [--resolved]");
+            return 1;
+        }
+        return await SearchCommands.AskAsync(
+            host.Services.GetRequiredService<JiraKnowledgeBase>(), question, onlyResolved: args.Contains("--resolved"));
+
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, search");
+        Console.Error.WriteLine($"Unknown command '{command}'. Available: preview, seed, check, index, search, ask");
         return 1;
 }
 

@@ -1,6 +1,8 @@
 ﻿using System.ComponentModel;
 using System.Text.Json;
 using JiraMCPServer.Core.Jira;
+using JiraMCPServer.Core.Rag;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
 namespace JiraMCPServer;
@@ -35,14 +37,39 @@ public class JiraTools
     [McpServerTool, Description("Creates a new work item (issue) in the configured Jira project with a title, description, issue type, and optional status. " +
                                 "Call GetAllWorkItemTypes first to look up a valid issue type ID. " +
                                 "Jira cannot set a status at creation time, so if a status ID is supplied it is applied as a follow-up transition; " +
-                                "if omitted, the item is moved to Backlog when that transition is available.")]
+                                "if omitted, the item is moved to Backlog when that transition is available. " +
+                                "If the knowledge base is configured, the tool first checks for existing issues that describe the same problem. " +
+                                "When it finds any, nothing is created and the possible duplicates are returned instead: show them to the user, " +
+                                "and only call this tool again with skipDuplicateCheck=true if the user still wants a new work item.")]
     public static async Task<string> CreateWorkItem(
         JiraApiService jiraApiService,
+        IServiceProvider services,
         [Description("The title/summary for the work item")] string name,
         [Description("The detailed description for the work item")] string description,
         [Description("The issue type ID for the work item, obtained from the GetAllWorkItemTypes tool")] string issueTypeId,
-        [Description("Optional status ID to move the work item to after creation, obtained from the GetAllWorkItemStatuses tool. Defaults to Backlog when omitted.")] string? statusId = null)
+        [Description("Optional status ID to move the work item to after creation, obtained from the GetAllWorkItemStatuses tool. Defaults to Backlog when omitted.")] string? statusId = null,
+        [Description("Set to true to create the work item even though possible duplicates were reported")] bool skipDuplicateCheck = false,
+        CancellationToken cancellationToken = default)
     {
+        // The knowledge base is optional: it is only registered when the Foundry and Search settings exist.
+        var knowledgeBase = services.GetService<JiraKnowledgeBase>();
+        if (knowledgeBase is not null && !skipDuplicateCheck)
+        {
+            var duplicates = await knowledgeBase.FindSimilarAsync(
+                $"{name}\n\n{description}", top: 3, minScore: JiraKnowledgeBase.DuplicateScore, ct: cancellationToken);
+
+            if (duplicates.Count > 0)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    created = false,
+                    message = "Possible duplicates found, so no work item was created. Show them to the user; " +
+                              "call CreateWorkItem again with skipDuplicateCheck=true if a new work item is still wanted.",
+                    possibleDuplicates = duplicates.Select(JiraKnowledgeTools.ToResult),
+                });
+            }
+        }
+
         var workItem = await jiraApiService.CreateWorkItemAsync(name, description, issueTypeId, statusId);
         return JsonSerializer.Serialize(workItem);
     }
